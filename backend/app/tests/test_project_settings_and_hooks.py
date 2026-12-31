@@ -11,6 +11,8 @@ import stat
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -34,6 +36,7 @@ from app.here import MAC
 from app.inference.schemas.capability import RoutingMode
 from app.paths import resolve_project_state_dir
 from app.routing.quota import note, told
+from app.security.linux_fence import CannotFenceError
 from app.security.policy_config import PolicyConfig
 from app.security.policy_service import PolicyService
 from app.security.private_json import ControlError, UnreadableError
@@ -920,6 +923,19 @@ def test_a_hook_that_the_room_refuses_is_said_and_counts_as_no(
     monkeypatch.setattr("app.services.hooks.sandboxed", refuses)
     ran = run_command(["/bin/echo"], folder=tmp_path, facts={}, seconds=5)
     assert ran.code is None and "more than a program may see" in ran.problem
+
+
+def test_the_work_stops_if_nobody_can_clean_up_after_a_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @contextmanager
+    def cannot(*_args: object, **_more: object) -> Iterator[None]:
+        yield
+        raise CannotFenceError("sub/sub/sub cannot be looked into.")
+
+    monkeypatch.setattr("app.services.hooks.nothing_planted", cannot)
+    with pytest.raises(HookRefusedError, match="could not take away: sub/sub/sub"):
+        run_command(["/bin/echo"], folder=tmp_path, facts={}, seconds=20)
 
 
 def test_a_hook_sees_only_the_copy_unless_the_person_says_more(

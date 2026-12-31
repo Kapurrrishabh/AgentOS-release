@@ -831,6 +831,39 @@ def test_all_links_come_back_also_into_a_folder_that_was_shut(tmp_path: Path) ->
     ]  # fmt: skip
 
 
+def test_what_was_found_goes_also_if_the_rest_cannot_be_looked_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A program can make folders so deep that nobody comes to their end."""
+    planted = Planted([tmp_path], check=True)
+    _made(tmp_path, ".vscode/tasks.json", "sub/a.py")
+    usual = linux_fence._marked
+
+    def comes_to_no_end(folder: Path, **more: object) -> object:
+        yield from usual(folder, **more)  # type: ignore[arg-type]
+        raise linux_fence.CannotFenceError("sub/sub/sub cannot be looked into.")
+
+    monkeypatch.setattr(linux_fence, "_marked", comes_to_no_end)
+    with pytest.raises(linux_fence.CannotFenceError, match="looked into"):
+        planted.take_away()
+    assert not (tmp_path / ".vscode").exists() and (tmp_path / "sub/a.py").exists()
+
+
+def test_what_is_kept_is_kept_also_in_a_folder_of_the_system(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With ``AGENTOS_HOME`` below ``/opt`` the copy could be written, and its settings, too."""
+    copy = tmp_path / "copy"
+    _made(copy, "AGENTS.md", "a.py")
+    monkeypatch.setattr(linux_fence, "_SYSTEM", ("/usr", "/etc", str(tmp_path.resolve())))
+    kept = copy / "AGENTS.md"
+    argv = linux_fence.fenced(["/bin/true"], reads=[copy], writes=[copy], keeps=[kept])
+    words, place = json.loads(argv[4]), str(kept.resolve())
+    [at] = [n for n, word in enumerate(words) if word == place and words[n - 1] == "--ro-bind"]
+    assert words[at - 1 : at + 2] == ["--ro-bind", place, place]
+    assert words.index("--bind") < at, "it lies on top of the folder that can be written"
+
+
 def test_somebody_may_work_in_the_copy_meanwhile(tmp_path: Path) -> None:
     _made(tmp_path, ".vscode/tasks.json")
     planted = Planted([tmp_path], check=True)

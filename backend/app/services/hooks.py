@@ -352,10 +352,16 @@ def run_command(
             argv = sandboxed(
                 argv, [folder, Path(scratch)], check=True, readable=[Path(name) for name in files]
             )
+        except NoSandboxHereError as exc:
+            return Ran(None, "", str(exc))
+        try:
             with nothing_planted([folder], check=True):
                 ran = _run(argv, env, folder=folder, facts=facts, seconds=seconds)
-        except (NoSandboxHereError, CannotFenceError) as exc:
-            return Ran(None, "", str(exc))
+        except CannotFenceError as exc:
+            # Whatever it left there would be obeyed later, so the work does not go on with it.
+            raise HookRefusedError(
+                f"Your hook left something in the copy that AgentOS could not take away: {exc}"
+            ) from exc
     if ran.code not in {0, REFUSES} and not ran.problem:
         more = "It ran in the sandbox, only with the copy. If it needs more: --own-rights"
         return ran._replace(said=f"{ran.said} ({more})".strip())
@@ -572,3 +578,5 @@ def step_failed(db: Session, task: Task, reason: str | None, say: Say) -> None:
         )  # fmt: skip
     except KeyboardInterrupt:
         say("Your hook was stopped.")
+    except HookRefusedError as exc:
+        say(str(exc))

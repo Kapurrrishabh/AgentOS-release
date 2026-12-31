@@ -82,15 +82,18 @@ def fenced(
     # An empty folder for whoever insists on it. It lies in memory and is gone afterwards.
     words += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]  # noqa: S108
     there = [Path(place) for place in (*_SYSTEM, *_OFTEN_LINKS)]
-    for how, places in (("--ro-bind", reads), ("--bind", writes), ("--ro-bind", keeps)):
+    for how, places in (("read", reads), ("write", writes), ("keep", keeps)):
+        bind = "--bind" if how == "write" else "--ro-bind"
         for place in dict.fromkeys(places):
             real = place.resolve()
             if not real.exists():
                 continue
             if any(precious.is_relative_to(real) for precious in _not_with_all_in_it()):
                 raise CannotFenceError(f"{real} holds more than a program may see.")
-            if how == "--bind" or not any(real.is_relative_to(known) for known in there[:3]):
-                words += [how, str(real), str(real)]
+            # What is only read is there already with the system. What is kept lies in a folder that
+            # can be written, also if that one is a part of the system, such as ``/opt/projects``.
+            if how != "read" or not any(real.is_relative_to(known) for known in there[:3]):
+                words += [bind, str(real), str(real)]
             named = Path(os.path.abspath(place))
             if named != real and not any(named.is_relative_to(known) for known in there):
                 words += ["--symlink", str(real), str(named)]  # It is called by this name.
@@ -194,10 +197,20 @@ class Planted:
             for place in _marked(folder) if place.is_symlink()
         }  # fmt: skip
 
-    def _settings(self, folder: Path, *, open_up: bool = False) -> list[Path]:
-        if self._check:
-            return list(_marked(folder, named=self._named, open_up=open_up))
-        return [git] if os.path.lexists(git := folder / ".git") else []
+    def _settings(self, folder: Path, wrong: list[OSError] | None = None) -> list[Path]:
+        """``wrong``: afterwards, when shut folders are opened. What was found until something went
+        wrong counts all the same."""
+        if not self._check:
+            return [git] if os.path.lexists(git := folder / ".git") else []
+        found: list[Path] = []
+        try:
+            for place in _marked(folder, named=self._named, open_up=wrong is not None):
+                found.append(place)
+        except OSError as exc:
+            if wrong is None:
+                raise
+            wrong.append(exc)
+        return found
 
     def take_away(self) -> None:
         """What is new of it goes, and a link that is gone or leads elsewhere comes back. If one
@@ -207,7 +220,7 @@ class Planted:
             if not os.access(folder, os.R_OK | os.W_OK | os.X_OK):
                 folder.chmod(0o700)
             # First, because it also opens what the program has shut.
-            for place in self._settings(folder, open_up=True):
+            for place in self._settings(folder, wrong):
                 if _known_by(folder, place) not in self._before[folder]:
                     _tried(wrong, _take_away, place)
             for place, seen in self._behind[folder].items():
