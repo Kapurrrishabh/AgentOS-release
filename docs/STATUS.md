@@ -178,14 +178,14 @@ The ten took 2 to 14 minutes, nine of them at most 7, and 2 to 9 free requests e
 
 | | First round | Second round, from fresh copies |
 |---|---|---|
-| Accepted | **14 of 15 (93%, 95% interval 70 to 99%)** | 13 of 14 |
-| Hidden checks | 308 of 309 (99.7%) | 281 of 282 |
-| The one that was not accepted | 29 of 30 checks | another one, 19 of 20 |
-| Time | half within 3.6 minutes, 90% within 7.2, all within 15 | half within 2.7 minutes, the longest 18.8 |
+| Accepted | **14 of 15 (93%, 95% interval 70 to 99%)** | **13 of 15 (87%)** |
+| Hidden checks | 308 of 309 (99.7%) | 281 of 309; 281 of 282 where something was delivered |
+| Not accepted | one, with 29 of 30 checks | two others: one with 19 of 20, one delivered nothing |
+| Time | half within 3.6 minutes, 90% within 7.2, all within 15 | half within 2.7 minutes, the longest 20 |
 | Free requests | 51, of which the providers answered 31 | 53, of which they answered 32 |
 | Seniors, changes outside | none | none |
 
-**Accepted in both rounds: 12 of 14 (86%).** The gate for production ready wants 90%, so this one is not met. The fifteenth task of the second round had not ended when this was written: four of the six free models had no requests left for the day, and the two others were overloaded.
+**Accepted in both rounds: 12 of 15 (80%).** The gate for production ready wants 90%, so this one is not met. The task that delivered nothing had no model left: five of the six had reached their limit of the day, and the sixth was overloaded. By the rule that was written before, such a task is run again on another day and does not count until then; without it, it is 13 of 14, and 12 of 14 in both. It shows the narrowest point of AgentOS once more: about two rounds of 15 tasks are all that the free plans give in a day.
 
 **What it says:** the choice of the way, which failed in three of 13 tasks the day before, was right in all 15. **What it does not say:** 15 tasks are not the 30 of the release gates, all are in Python, and the authors are models of one family.
 
