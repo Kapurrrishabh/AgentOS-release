@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy.orm import Session
 
 from app.database.models import Project
+from app.here import SAY_WHO_YOU_ARE
 from app.security.file_policy import FileOperation, FilePolicyConfig, SafeFilePolicy
 from app.security.git import ShownFiles, run_git
 
@@ -96,9 +97,7 @@ def repository_problem(root: str | Path) -> str | None:
         )
     if run_git(path, "var", "GIT_COMMITTER_IDENT", check=False).returncode != 0:
         return (
-            "Git does not know your name yet, so no change could be saved. Run: "
-            "git config --global user.name 'Your Name' && "
-            "git config --global user.email 'you@example.com'"
+            f"Git does not know your name yet, so no change could be saved. {SAY_WHO_YOU_ARE}"
         )
     return None
 

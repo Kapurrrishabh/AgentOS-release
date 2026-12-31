@@ -59,7 +59,7 @@ from app.security.pages import (
     points_outside,
     style_is_quiet,
 )
-from app.security.sandbox import has_sandbox, missing_imports
+from app.security.sandbox import closed_ports, has_sandbox, missing_imports
 from app.services.surroundings import python_of
 from app.workspaces.verification import (
     MAX_PROGRAM_SECONDS,
@@ -242,15 +242,19 @@ _NOT_THE_CHANGE = re.compile(
     r"|command not found|not a git repository|no tests ran",
     re.I,
 )
-# There the closed copy has a network of its own. A database that runs outside is not in it.
+# Outside of a Mac the closed copy has a network of its own. A database that runs beside it is
+# not in there. Only those: a server that the change itself starts can be reached, or it is broken.
 _NOBODY_THERE = re.compile(r"connection refused|\bECONNREFUSED\b", re.I)
+_DATABASES = (1433, 3306, 5432, 5984, 6333, 6379, 7474, 9092, 9200, 11211, 15672, 27017)
 _MODULE = re.compile(r"[A-Za-z_@][\w@-]{0,80}")
 _MISSING = re.compile(r"no module named '?([\w.]+)|cannot find module '([^'\n]+)'", re.I)
 
 
 def _is_about_the_room(said: str) -> bool:
-    found = _NOT_THE_CHANGE.search(said) or (None if MAC else _NOBODY_THERE.search(said))
-    return found is not None
+    if _NOT_THE_CHANGE.search(said):
+        return True
+    ports = "|".join(map(str, (*_DATABASES, *closed_ports())))
+    return bool(not MAC and _NOBODY_THERE.search(said) and re.search(rf"\b(?:{ports})\b", said))
 
 
 def _asks_for_nothing_there(said: str, working_dir: Path, since: str) -> bool | None:

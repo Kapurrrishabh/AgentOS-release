@@ -33,7 +33,7 @@ from app.database.schema import (
     cut_off_upgrade,
     restore_command,
 )
-from app.here import MAC, WSL, as_said_here, windows_disks
+from app.here import MAC, SAY_WHO_YOU_ARE, WSL, as_said_here, in_linux, windows_disks
 from app.inference.config import InferenceConfig
 from app.inference.free_models import approved_models, senior_names
 from app.inference.providers.ollama.adapter import OllamaInferenceProvider
@@ -41,7 +41,7 @@ from app.paths import DatabaseConfigError, resolve_app_paths, resolve_database_u
 from app.providers.copilot.adapter import keys_it_does_not_get
 from app.providers.discovery import ProviderDiscovery, discover_providers
 from app.providers.executable import find_provider_executable, only_on_a_mac
-from app.security.git import LINE_ENDS, only_line_ends
+from app.security.git import LINE_ENDS, only_line_ends, run_git
 from app.security.policy_service import PolicyService
 from app.security.sandbox import has_sandbox
 from app.services.coding_run_service import can_change_files
@@ -54,10 +54,10 @@ ENDS_SOON = timedelta(days=3)
 _OPTIONAL_PACKAGES = {"openai-codex": "codex", "groq": "groq", "google-genai": "gemini"}
 _LOCAL_ONLY = frozenset({"LOCAL", "LOCAL_ONLY"})
 
-GET_GIT = "sudo apt install git"
+GET_GIT = in_linux("sudo apt install git")
 GET_BWRAP = (
-    "Run: sudo apt install bubblewrap. If it is installed, this system does not let you use it: "
-    'see "Linux and Windows" in the guide'
+    f"Run: {in_linux('sudo apt install bubblewrap')}. If it is installed, this system does not let "
+    'you use it: see "Linux and Windows" in the guide'
 )
 
 
@@ -283,6 +283,15 @@ def _keychain_policy_git() -> Iterator[Check]:
         detail=git or "not installed",
         fix=None if git else f"Run: {'xcode-select --install' if MAC else GET_GIT}",
     )
+    # Everybody who works on a Mac has said it. A new Ubuntu knows nobody.
+    who = ("var", "GIT_COMMITTER_IDENT")
+    if git and not MAC and run_git(Path.cwd(), *who, check=False).returncode != 0:
+        yield Check(
+            name="Git name",
+            status="warning",
+            detail="Git does not know your name here, so AgentOS could save no change",
+            fix=SAY_WHO_YOU_ARE,
+        )
 
 
 def _windows_disk(folder: Path) -> Check | None:

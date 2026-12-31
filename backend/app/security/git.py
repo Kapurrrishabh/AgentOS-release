@@ -331,10 +331,12 @@ def only_line_ends(cwd: str | Path) -> list[str]:
     in WSL does not know of that. Empty also if Git does not answer in time.
     """
     try:
-        every, real = (
-            run_git(cwd, "diff", "--numstat", "-z", *but, check=False, timeout=20).stdout
-            for but in ((), ("--ignore-cr-at-eol",))
-        )
+        every = run_git(cwd, "diff", "--numstat", "-z", check=False, timeout=10).stdout
+        if not every:
+            return []
+        real = run_git(
+            cwd, "diff", "--numstat", "-z", "--ignore-cr-at-eol", check=False, timeout=10
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     all_of_them, with_more = (

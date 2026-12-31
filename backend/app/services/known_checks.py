@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy.orm import Session
 
 from app.database.models import AuditLog, Project
+from app.here import GET_PYTEST, MAC
 from app.security.env_policy import EnvProfile, SubprocessEnvSanitizer
 from app.security.git import run_git
 from app.services.outcomes import python_with_pytest
@@ -157,8 +158,9 @@ def _python(root: Path, names: list[str], found: Recognised) -> None:
         python = python_with_pytest(root)
         if python is None and needs_pytest:
             found.notes.append(
-                "The tests of this project need pytest, and no Python here has it. Install it in "
-                "the .venv of the project, then: agentos checks setup"
+                "The tests of this project need pytest, and no Python here has it. "
+                + ("Install it in the .venv of the project" if MAC else f"Run: {GET_PYTEST}")
+                + ", then: agentos checks setup"
             )
             return
         if python is not None:

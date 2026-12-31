@@ -87,12 +87,15 @@ class PtyTerminal:
                 raise AssertionError(f"exited before {text!r}:\n{self.recent[-3000:]}")
         return self.recent
 
+    def _asks(self, question: str) -> bool:
+        shown = " ".join(self.recent.split())
+        return question in shown and "Esc not now" in shown.rpartition(question)[2]
+
     def choose(self, question: str, key: str, timeout: float = 20) -> str:
         """Wait for a menu about ``question`` and press ``key``. Earlier keys would be dropped."""
         deadline = time.monotonic() + timeout
-        while "Esc not now" not in self.recent.rpartition(question)[2] or question not in (
-            self.recent
-        ):
+        # A long name in front of it moves the end of a line into the middle of the question.
+        while not self._asks(question):
             if time.monotonic() > deadline or self.process.poll() is not None:
                 raise AssertionError(f"no menu for {question!r} in:\n{self.recent[-3000:]}")
             self._read(0.2)

@@ -32,7 +32,7 @@ from app.security import fence_run, linux_fence, person_only
 from app.security.agent_sandbox import ClosedRoom
 from app.security.linux_fence import Planted, kept_as_it_is
 from app.security.sandbox import has_sandbox, sandboxed
-from app.services import history
+from app.services import history, outcomes
 
 on_linux = pytest.mark.skipif(MAC, reason="needs Linux")
 fenced_in = pytest.mark.skipif(MAC or not has_sandbox(), reason="needs bubblewrap on Linux")
@@ -876,6 +876,22 @@ def test_files_of_windows_keep_their_line_ends(tmp_path: Path) -> None:
     edit = Edit(path="a.py", old_text="one = 1", new_text="one = 3")
     with pytest.raises(PatchError, match="mixes"):
         apply_patch(tmp_path, PatchProposal(edits=[edit]), ("a.py",))
+
+
+@pytest.mark.parametrize(("said", "room"), [
+    ("psycopg: connection to server at 127.0.0.1, port 5432 failed: Connection refused", True),
+    ("Error: connect ECONNREFUSED ::1:27017", True),
+    ("Error: connect ECONNREFUSED 127.0.0.1:3000", False),
+    ("requests: http://localhost:8000/ [Errno 111] Connection refused", False),
+    ("AssertionError: 5432 != 5433", False),
+    ("socket.gaierror: [Errno -3] Temporary failure in name resolution", True),
+])  # fmt: skip
+def test_only_a_database_beside_the_room_is_its_fault(
+    said: str, room: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A server that a change starts itself, and that does not come up, is a fault of the change."""
+    monkeypatch.setattr(outcomes, "MAC", False)
+    assert outcomes._is_about_the_room(said) is room
 
 
 @pytest.mark.parametrize(("folder", "fits"), [

@@ -2,7 +2,7 @@
 
 This document says where AgentOS stands, what is proven, what failed and what comes next. It is for the owner, and for reviewers who want to check the claims.
 
-**31 December 2026. Installed: version 0.3.4, since 14:28. Next: 0.3.5, for Linux and Windows. 0.3.3 is left out.** Written by the developer, an AI agent. It is no outside acceptance.
+**31 December 2026. Installed: version 0.3.4, since 14:28. 0.3.5 is the first public beta, for the Mac, Linux and Windows. 0.3.3 is left out.** Written by the developer, an AI agent. It is no outside acceptance.
 
 1. [The state in ten lines](#1-the-state-in-ten-lines)
 2. [Release gates](#2-release-gates)
@@ -176,16 +176,18 @@ The ten took 2 to 14 minutes, nine of them at most 7, and 2 to 9 free requests e
 
 0.3.4 in the same way: marked `PUBLIC`, `free_first` on, up to six strong free Google models, no senior could start. Fifteen new tasks of three authors, five of them each: two small, two medium, one large. A fourth agent read them against their checks before anything ran, and they were frozen. The rule was written before: at least 14 of 15 accepted, at least 95% of the hidden checks, no senior, nothing changed outside. **It holds.**
 
-| | First round |
-|---|---|
-| Accepted | **14 of 15 (93%, 95% interval 70 to 99%)** |
-| Hidden checks | 308 of 309 (99.7%) |
-| The one that was not accepted | 29 of 30 checks |
-| Time | half within 3.6 minutes, 90% within 7.2, all within 15 |
-| Free requests | 51, of which the providers answered 31; 3.6 for each accepted task |
-| Seniors, changes outside | none |
+| | First round | Second round, from fresh copies |
+|---|---|---|
+| Accepted | **14 of 15 (93%, 95% interval 70 to 99%)** | 13 of 14 |
+| Hidden checks | 308 of 309 (99.7%) | 281 of 282 |
+| The one that was not accepted | 29 of 30 checks | another one, 19 of 20 |
+| Time | half within 3.6 minutes, 90% within 7.2, all within 15 | half within 2.7 minutes, the longest 18.8 |
+| Free requests | 51, of which the providers answered 31 | 53, of which they answered 32 |
+| Seniors, changes outside | none | none |
 
-**What it says:** the choice of the way, which failed in three of 13 tasks the day before, was right in all 15. **What it does not say:** 15 tasks are not the 30 of the release gates, each ran once, all are in Python, and the authors are models of one family. The second round follows.
+**Accepted in both rounds: 12 of 14 (86%).** The gate for production ready wants 90%, so this one is not met. The fifteenth task of the second round had not ended when this was written: four of the six free models had no requests left for the day, and the two others were overloaded.
+
+**What it says:** the choice of the way, which failed in three of 13 tasks the day before, was right in all 15. **What it does not say:** 15 tasks are not the 30 of the release gates, all are in Python, and the authors are models of one family.
 
 ### Which way does a request go? (trial r1, 30 December)
 
@@ -349,7 +351,7 @@ By weight. F-numbers belong to the old defect register, see [section 9](#9-where
    - In 0.3.2 a label in front ("Problem: ...") hides a hole in the request of now, and a free model may read a long request while planning. Both are repaired in 0.3.3.
    - The real protection is the class of the project: `agentos config set data_class CONFIDENTIAL`.
 4. **A "no" that needs understanding is read as a "yes"** (F-379, with F-353 and F-383). "students.xlsx is none of your business" does not keep the file from free models. The narrow rule knew 18 of 30 and 15 of 50 refusals in two tests. A project class must allow free models first. A design exists (ask once in doubt), nothing is built.
-5. **No outside look.** No human review, no security audit, no Codex acceptance, no other user, one Mac (M2, 8 GB).
+5. **No outside look.** No human review, no security audit, no Codex acceptance, no other user. One Mac (M2, 8 GB) of the owner; since 31 December the tests also run on Macs, Linux and Windows of GitHub, without a real account or model.
 
 **Medium**
 
@@ -432,7 +434,7 @@ By weight. F-numbers belong to the old defect register, see [section 9](#9-where
 | 5a | 0.3.4: in doubt AgentOS shows the request and asks who should do it, and asks what should come out where no rule can tell a program from a text. A review that accepts, then full tests, then the measurement | **Done** on 31 December: accepted, tested, installed, 14 of 15 new tasks |
 | 5b | 0.3.6: one question for each project, and none any more because a request sounds private. Takes the word rules out of the way of work, not the switches, classes and "no" | Decision of the owner of 30 December. An architecture check before, a review after it, full tests |
 | 5c | AgentOS on Linux, and with it on Windows (in WSL 2) and in Docker. The parts that only a Mac has get a second form: the closed rooms (`sandbox-exec`), the Keychain, `sips` for photos, `vm_stat` for the memory, `open` | Word of the owner of 30 December: once 85% of the 15 new tasks (m1) are accepted. An architecture check before, because the closed rooms are the main protection. The same tests on Linux, and somebody with a Windows computer who tries it. A version for Windows without WSL is not planned: 11 more parts use locks that Windows does not have, and there is nothing like the closed rooms |
-| 5c, state | 0.3.5, branch `linux`, 31 December. **Written, not yet run on Linux or Windows.** The condition is met (14 of 15). Two internal reviews by reading rejected the first draft. The security review: a check could read all of `~/.local`, with the data of AgentOS in it. The design review: Windows line ends stopped the free models, tests did not find the pytest of Ubuntu, results of programs were lost, no project could begin on `C:\`, a hook with a key crashed. All of it is repaired and has tests. On the Mac the rules of the rooms are the same byte for byte | The full tests on Linux with Python 3.12, a new review, and one installation on a real Windows |
+| 5c, state | 0.3.5, branch `linux`, 31 December. **Runs on both,** on computers of GitHub. Ubuntu 24.04 with Python 3.12: 7,005 tests ran, none failed, 217 are not for Linux or need an account. The first run there had 74 real failures. A real Windows 2025 with WSL 2: 17 checks of the one line for PowerShell, of `agentos` in PowerShell and in the command prompt, of a key locked by Windows, of a project with the line ends of Windows and without a name for Git, and of removal; and in WSL 264 tests of the closed rooms and of whole changes, among them a program of Windows that is started from inside. The Mac of GitHub showed a fault that the Mac of the owner could not show: Git of Homebrew did not work in the closed rooms. Not tried: a person at a Windows computer, a real model or Codex there, Windows 10. The condition is met (14 of 15). Two internal reviews by reading rejected the first draft. The security review: a check could read all of `~/.local`, with the data of AgentOS in it. The design review: Windows line ends stopped the free models, tests did not find the pytest of Ubuntu, results of programs were lost, no project could begin on `C:\`, a hook with a key crashed. All of it is repaired and has tests. The second look rejected it again: AgentOS itself could have removed files outside of the copy through a link that a program had laid; repaired, and accepted at the third look. The design was accepted for the Mac and Linux at the second look, for Windows but for one sentence about the name for Git, which is repaired. On the Mac the rules of the rooms are the same byte for byte | The full tests on all three systems for the final commit |
 | 5d | Trial: a small local model tries small jobs first, the tests of the project judge, and a free model on the internet comes only if it fails | Decision of the owner of 30 December: after the beta, on old practice tasks, built in only if it saves requests without losing right results. So far: 4 of 8 small functions right, 3 of the 4 wrong ones had passed their visible tests |
 | 5e | **Public beta for the Mac.** `scripts/get.sh` installs with one line of curl. Tried on 31 December in an empty home folder with the real packages: 1 minute 43 seconds, then `agentos --version` and `doctor` ran. It was not tried from a real download address, and not on a second Mac | Both conditions are met since 31 December, 15:23 (14 of 15). The owner then asked for a beta that runs on Windows as well, see 5c. **A fresh history:** the commits hold no key (only tests have texts that look like one, all made up), but old reports name the home folder of the owner, and each commit carries an address |
 | 6 | One test file for all free providers, and a second provider with strong models | An account that the owner makes |
@@ -510,6 +512,7 @@ Rules for work on the code: `CLAUDE.md` in the folder of the developer.
 | 0.3.1, 0.3.2 | 29 | Requests counted; reported holes stay away from free models | Accepted internally, installed |
 | 0.3.3 | 30 | `free_first`; labels and list marks no longer hide a hole; a job of an agent never speaks for the person | Accepted internally, full tests passed, not installed |
 | 0.3.4 | 31 | In doubt it asks; a "no" holds for every kind of work and every later plan | Accepted internally at the twelfth look, installed. 14 of 15 new tasks |
+| 0.3.5 | 31 | Linux and Windows; edits keep the line ends of Windows; Git of Homebrew works in the closed rooms | Security accepted internally at the third look. The design accepted for the Mac and Linux at the second, for Windows but for one point, repaired since. First public beta |
 
 What changed for users in each version: [CHANGELOG.md](../CHANGELOG.md).
 

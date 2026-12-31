@@ -99,9 +99,26 @@ def without_windows(folders: str) -> str:
     return ":".join(kept)
 
 
-# The Python of Debian and Ubuntu lets nobody install a package with ``pip``.
+def in_linux(line: str) -> str:
+    """A line for the shell of Linux. In WSL the person may have PowerShell in front of them."""
+    if not WSL:
+        return line
+    name = os.environ.get("WSL_DISTRO_NAME") or "Ubuntu-24.04"
+    return f"{line} (in Ubuntu, which you open with: wsl -d {name})"
+
+
+# The Python of Debian and Ubuntu lets nobody install a package with ``pip``. Not into ``.venv`` of
+# the project either: on a disk of Windows that is often the one of Windows, and would break.
 GET_PYTEST = (
-    "python3 -m pip install pytest"
-    if MAC
-    else "sudo apt install python3-pytest, or pytest in an environment .venv of the project"
+    "python3 -m pip install pytest" if MAC else in_linux("sudo apt install python3-pytest")
+)
+# In WSL for this project only: there Git for Windows and Git in Ubuntu read the same settings, and
+# both lines work in PowerShell as well.
+SAY_WHO_YOU_ARE = (
+    "Type both lines in the folder of the project:\n"
+    '  git config user.name "Your Name"\n'
+    '  git config user.email "you@example.com"'
+    if WSL
+    else "Run: git config --global user.name 'Your Name' && "
+    "git config --global user.email 'you@example.com'"
 )

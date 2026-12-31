@@ -6,13 +6,11 @@ It runs on your own computer: a Mac, Linux, or Windows through WSL 2. It needs n
 
 ## How well it works today
 
-**No version is released yet.** This is 0.3.5, in development. The beta comes when its tests on Linux and Windows have passed.
+**Version 0.3.5, 31 December 2026, is the first public beta. It is not ready for production.** What is ready to install stands under [Releases](https://github.com/Kapurrrishabh/AgentOS-release/releases).
 
-- **On a Mac** the version before, 0.3.4, was tested in full and measured on 31 December 2026. It is a beta, not ready for production.
-- **On Linux and Windows** it is new and is being tested now. Copilot and Antigravity cannot be used there yet.
-
+- **On Linux and Windows it is new.** All its tests pass there, on computers of GitHub, but nobody has worked with it there yet. Copilot and Antigravity cannot be used there.
 - Small and medium changes work well while you watch.
-- One strong free model does whole tasks alone (0.3.4, on a Mac): 14 of 15 new tasks were accepted on 31 December, with 308 of 309 hidden checks, half of them within four minutes. For production ready the target is 90% of at least 30, each done twice.
+- One strong free model does whole tasks alone. Measured with 0.3.4 on a Mac, on 31 December: 14 of 15 new tasks accepted, with 308 of 309 hidden checks, half of them within four minutes. In a second round 13 of 14, and 12 of 14 in both. For production ready the target is 90% of at least 30, in both rounds.
 - The free plans allow only a limited number of tasks each day.
 - Large work was measured less often than small work.
 
@@ -29,7 +27,7 @@ Every number, the failed experiments and the open points stand in [state and evi
 
 ## Install
 
-**With one line, once the first version is released.** Nothing is released yet, so these lines do not work today.
+**With one line.**
 
 On a Mac or Linux:
 

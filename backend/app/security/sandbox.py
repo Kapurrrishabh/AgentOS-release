@@ -358,7 +358,9 @@ def reachable_path(folders: str) -> str:
 def with_own_temp(env: dict[str, str], folder: Path) -> dict[str, str]:
     """Programs that keep a cache or temporary files get a place where they may write."""
     names = ("TMPDIR", "MPLCONFIGDIR", "XDG_CACHE_HOME", "NUMBA_CACHE_DIR")
-    return {**env, **dict.fromkeys(names, str(folder.resolve()))}
+    # Homebrew puts settings for Git into a folder that stays closed, and Git gives up over that.
+    own = dict.fromkeys(names, str(folder.resolve()))
+    return {**env, **own, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def anywhere_in(copy: Path, name: str) -> str:

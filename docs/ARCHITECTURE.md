@@ -2,7 +2,7 @@
 
 This document explains how AgentOS is built, which rules the code keeps, and why. It is for a developer who starts on the project, and for an outside reviewer who wants to judge the design.
 
-31 December 2026, version 0.3.5, in development. What is new is marked with its version. 0.3.4 has passed its internal review and its full tests; 0.3.5 has not yet. All reviews so far were made by AI agents that had not written the code. Neither the external Codex Reviewer nor a human has accepted these versions. Results with numbers: [STATUS.md](STATUS.md). How to use it: [USER_GUIDE.md](USER_GUIDE.md).
+31 December 2026, version 0.3.5. What is new is marked with its version. 0.3.5 has passed two internal reviews of what is new in it, and its tests on a Mac, on Linux and on Windows. All reviews so far were made by AI agents that had not written the code. Neither the external Codex Reviewer nor a human has accepted these versions. Results with numbers: [STATUS.md](STATUS.md). How to use it: [USER_GUIDE.md](USER_GUIDE.md).
 
 1. [The idea](#1-the-idea)
 2. [The parts](#2-the-parts)
@@ -188,7 +188,7 @@ Everything lies in `~/Library/Application Support/AgentOS/`, on Linux in `~/.loc
 | `logs/agentos.jsonl` | Log without keys, 5 MB for each file | not needed |
 | `backups/` | Copies of the database, with a zip file of memory, workflows and settings | |
 
-Keys lie in the macOS Keychain. Nothing generated goes into the project, unless the person switches the sharing of context files on.
+Keys lie in the macOS Keychain; on Linux in the key store of the desktop, in WSL in a file that Windows locks ([section 8](#8-rooms-for-agents-and-checks)). Nothing generated goes into the project, unless the person switches the sharing of context files on.
 
 **Events.** When a step, a change or an issue changes, a row goes into `memory_outbox` in the same transaction (`database/events.py`). A projector reads these rows and updates graph and context files.
 
@@ -337,7 +337,7 @@ A model that refuses, is overloaded or stays silent gets a pause, and the next a
 
 ## 12. Build, test and release
 
-Python 3.12 or later, tests run on 3.13. The `Makefile` expects a virtual environment in `backend/.venv`.
+Python 3.12 or later. The tests run on 3.13 on a Mac and on 3.12 on Linux. The `Makefile` expects a virtual environment in `backend/.venv`.
 
 | Command | What it does |
 |---|---|
@@ -348,7 +348,7 @@ Python 3.12 or later, tests run on 3.13. The `Makefile` expects a virtual enviro
 | `scripts/install.sh`, `scripts/uninstall.sh` | Installs into `~/.agentos/venv-<version>`, after a backup, with packages checked by their hashes. `--plan` only shows it, `--back` returns to the version before. Uninstalling keeps the data |
 | `python3 scripts/pack_for_testers.py` | Packs a zip file for testers: program, installer, `CHANGELOG.md`, and the user guide as "READ ME FIRST.md" |
 
-With `--address <https address of the zip file>` it also writes `get.sh`, for the installation with one line of curl. That script belongs to exactly this package, because its checksum stands in it. Put both files into one release, and name the release in the address: `latest` leaves out pre-releases, and it would not fit the checksum later.
+With `--address <https address of the zip file>` it also writes `get.sh` and `install.ps1`, for the installation with one line on a Mac or Linux and on Windows. Each belongs to exactly this package: the checksum of the package stands in `get.sh`, and the one of `get.sh` in `install.ps1`. Put all three files into one release, and name the release in the address: `latest` leaves out pre-releases, and it would not fit the checksum later.
 
 `pack_for_testers.py` packs nothing if there is no `LICENSE`, or if a file holds a name of this Mac or its owner, an e-mail address or something like a key.
 

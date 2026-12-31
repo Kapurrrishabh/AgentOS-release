@@ -126,7 +126,8 @@ exit /b 1
         '"' + (($word -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
     }
 
-    # A login shell, so that the PATH is the one that you have in Linux.
+    # A login shell, so that the PATH is nearly the one that you have in Linux. What a tool such as
+    # nvm puts at the end of .bashrc is missing.
     function Start-Linux([string] $name, [string] $script, [string[]] $words, [bool] $listen) {
         $line = @('-lc', $script.Replace("`r", ''), 'agentos') + @($words | Where-Object { $_ })
         $start = New-Object System.Diagnostics.ProcessStartInfo

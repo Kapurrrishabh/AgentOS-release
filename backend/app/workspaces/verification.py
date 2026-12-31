@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.database.models import IntegrationCheck, IntegrationProposal
-from app.here import as_said_here
+from app.here import MAC, as_said_here
 from app.security.clones import ThrownAway
 from app.security.display import visible
 from app.security.egress import Door
@@ -113,9 +113,9 @@ VERSION_SCOPE = "version-"
 RAN_IN_SANDBOX = (
     as_said_here(
         "(AgentOS ran this check in the sandbox of macOS: no internet, no files outside of the "
-        "copy, no new process groups, no terminal of its own. Something that needs one of these "
-        "fails there although the code is right. Then you can let this one check run outside: "
-        "agentos checks outside)"
+        f"copy, {'no new process groups' if MAC else 'no server that runs beside it'}, no terminal "
+        "of its own. Something that needs one of these fails there although the code is right. "
+        "Then you can let this one check run outside: agentos checks outside)"
     )
 )
 GOT_PACKAGES = (

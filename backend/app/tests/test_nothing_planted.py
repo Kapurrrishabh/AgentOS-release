@@ -17,7 +17,13 @@ import pytest
 
 from app.here import MAC
 from app.security.clones import ThrownAway, _place
-from app.security.sandbox import NoSandboxHereError, has_sandbox, sandboxed
+from app.security.sandbox import (
+    NoSandboxHereError,
+    has_sandbox,
+    sandboxed,
+    with_own_home,
+    with_own_temp,
+)
 from app.services.hooks import run_command
 from app.tests.test_agent_sandbox import AGENTS, copy, the_real_rules, try_all  # noqa: F401
 from app.tests.test_stage0_2_verification_runner_security import (
@@ -108,6 +114,21 @@ def test_a_check_that_the_room_refuses_is_said_and_not_run(
     assert (check["status"], check["reason_code"]) == ("BLOCKED", "SANDBOX_NOT_AVAILABLE")
     assert not done["all_passed"] and not (repo / "made.txt").exists()
     assert "holds more than a program may see" in capsys.readouterr().err
+    db.close()
+    engine.dispose()
+
+
+def test_git_asks_for_no_settings_that_the_room_keeps_closed(tmp_path: Path) -> None:
+    """Homebrew has its own in ``/opt/homebrew/etc``. Each test with Git failed over that."""
+    for given in (with_own_temp({}, tmp_path), with_own_home({"PATH": "/usr/bin"}, tmp_path)):
+        assert given["GIT_CONFIG_NOSYSTEM"] == "1"
+    repo, engine, db, _project, _task, proposal = _make_ctx(tmp_path)
+    command = _py_cmd("import subprocess; subprocess.run(['git', 'init', '-q', 'x'], check=True)")
+    approval = _approve_cmd(db, repo, command)
+    done = VerificationRunner(db).run_for_proposal(
+        proposal, working_dir=repo, commands=[command], approval_id=approval.id
+    )
+    assert done["all_passed"], done
     db.close()
     engine.dispose()
 

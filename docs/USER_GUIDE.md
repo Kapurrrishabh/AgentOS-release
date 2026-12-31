@@ -75,7 +75,7 @@ The installer needs no administrator. It puts the program into `~/.agentos`, mak
 
 *From version 0.3.5. What was tried there and what was not stands in the [status](STATUS.md).*
 
-**On Windows, AgentOS runs in WSL 2.** That is the Linux that Microsoft offers as a part of Windows 10 and 11. A program made only for Windows would lack the closed rooms that hold agents and tests back, so there is none. You type `agentos` in any folder of Windows, and do not need to know Linux. Copy the line that begins with `irm` from the page of the release into PowerShell. The installer looks first and changes nothing before you say yes. If Ubuntu is missing, it stops and names the steps: open PowerShell as administrator, type `wsl --install -d Ubuntu-24.04`, restart if Windows asks for it, choose a name and a password for Linux, and use the one line again. With `$env:AGENTOS_PLAN = 1;` in front of the line it only shows what it would do. It needs Windows 10 (22H2) or Windows 11.
+**On Windows, AgentOS runs in WSL 2.** That is the Linux that Microsoft offers as a part of Windows 10 and 11. A program made only for Windows would lack the closed rooms that hold agents and tests back, so there is none. You type `agentos` in the folder of your project on a drive of this computer, and do not need to know Linux. Copy the line that begins with `irm` from the page of the release into PowerShell. The installer looks first and changes nothing before you say yes. If Ubuntu is missing, it stops and names the steps: open PowerShell as administrator, type `wsl --install -d Ubuntu-24.04`, restart if Windows asks for it, choose a name and a password for Linux, and use the one line again. With `$env:AGENTOS_PLAN = 1;` in front of the line it only shows what it would do. It needs Windows 10 (22H2) or Windows 11.
 
 **On Linux** (x86_64 or aarch64) you need Python 3.12 or later with `venv`, Git and `bubblewrap`. Ubuntu 24.04 and Debian 13 have them. Ubuntu 22.04 and Debian 12 need a newer Python, named with `--python`; Alpine does not work.
 
@@ -89,7 +89,8 @@ Then the line that begins with `curl`, as on a Mac. Ubuntu outside of Windows do
 
 | | On Linux and Windows |
 |---|---|
-| Closed rooms | Made by `bubblewrap`. The limits are the same. One difference: a new file that editors or agents obey, such as `.vscode`, is not refused but taken away when the program has ended |
+| Closed rooms | Made by `bubblewrap`, with nearly the same limits. A new file that editors or agents obey, such as `.vscode`, is not refused but taken away when the program has ended. Tests reach only servers that they start themselves, so no database beside them |
+| Your name for Git | A new Ubuntu does not know it, and Git then saves nothing. AgentOS says so and names two lines, which you can type in PowerShell too |
 | Your keys | On Windows, Windows itself protects them for your account (DPAPI). On Linux they lie in the key store of the desktop, GNOME Keyring or KWallet. Without one, AgentOS saves no key |
 | Your data | `~/.local/share/AgentOS`, on Windows inside of WSL |
 | Copilot and Antigravity | Not yet. Nobody has tried them there. Codex, Gemini and all free models can be connected |
@@ -100,7 +101,7 @@ Then the line that begins with `curl`, as on a Mac. Ubuntu outside of Windows do
 
 **Remove it from Windows:** `$env:AGENTOS_UNINSTALL = 1;` in front of the same line takes away the command `agentos` of Windows. AgentOS and your data stay in Ubuntu; there, see [Uninstall](#10-back-up-update-uninstall).
 
-**Projects on the disk of Windows** (`C:\`) work, but slowly, because each file goes through a bridge. A project in the home folder of WSL is much faster. Git for Windows writes other line ends into the files, and Git in WSL then takes them for changed. AgentOS says so before it begins, and names the command that helps: `git config core.autocrlf true`, once in the project. Files with such line ends keep them.
+**Projects on the disk of Windows** (`C:\`) work, but slowly, because each file goes through a bridge. A project in the home folder of WSL is much faster. Git for Windows writes other line ends into the files, and Git in WSL then takes them for changed. The terminal of AgentOS says so before it begins, `agentos doctor` too, and both name the command that helps: `git config core.autocrlf true`, once in the project. Files with such line ends keep them.
 
 ### The first change
 
@@ -220,7 +221,7 @@ Any task works that ends in files: a post, a report from a table, a small websit
 | `/` | Commands. The first letters are enough if only one command begins with them |
 | `@` | Name a file. Files that usually hold secrets are not offered |
 | Shift+Tab | Change what agents may do, for this window only |
-| Alt+Enter | New line |
+| Alt+Enter (in Windows Terminal: Esc, then Enter) | New line |
 | Up, Ctrl+R | Earlier input, and search in it |
 | Ctrl+C | Stop a run or discard input. Twice leaves AgentOS |
 | `?` | Show these keys |
@@ -419,7 +420,7 @@ macOS has a sandbox: a closed room for a program, which cannot reach other files
 |---|---|
 | Copilot and Antigravity, with the commands they start | In the sandbox. They read macOS, their own program and settings, and the copy of the project. They write in the copy and in their own records, and reach only the internet addresses of their vendor |
 | Codex | In its own closed mode. It reads only the copy and developer tools, and changes nothing |
-| Your checks | In the sandbox: no internet, no other files. They may reach servers on this Mac |
+| Your checks | In the sandbox: no internet, no other files. On a Mac they may reach servers on it, elsewhere only those that they start themselves |
 | Programs that a model wrote to make a result | In the sandbox, without a network |
 | **A check that you let out, or all checks after `--no-sandbox-checks`** | **No sandbox: all your rights, files and keys** |
 | **A hook with `--own-rights`, or one added before version 0.3.0** | **No sandbox: all your rights** |

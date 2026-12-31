@@ -2,12 +2,15 @@
 
 Notes for people who use AgentOS, the newest version first. Which version you have: the name of its folder in `~/.agentos`, for example `venv-0.2.0`.
 
-## 0.3.5 (in development)
+## 0.3.5 (31 December 2026)
 
-- **AgentOS runs on Linux, and on Windows in WSL 2.** WSL is the Linux that Microsoft offers as a part of Windows. One line in PowerShell installs AgentOS there, and `agentos` works in any folder of Windows. Agents, checks and hooks are closed in as on a Mac, with `bubblewrap`. On Windows, Windows itself protects your keys. What is different or missing there stands under "Linux and Windows" in the guide: above all, Copilot and Antigravity cannot be used there yet.
+The first version for everybody, as a beta.
+
+- **AgentOS runs on Linux, and on Windows in WSL 2.** WSL is the Linux that Microsoft offers as a part of Windows. One line in PowerShell installs AgentOS there, and `agentos` works in the folder of a project on any drive of the computer. Agents, checks and hooks are closed in as on a Mac, with `bubblewrap`. On Windows, Windows itself protects your keys. What is different or missing there stands under "Linux and Windows" in the guide: above all, Copilot and Antigravity cannot be used there yet.
 - **On a Mac the closed rooms stay as they are,** letter for letter.
 - With Python 3.12, reading a photo ended with an error. The tests had run on 3.13 only.
 - **Files with Windows line ends can be changed by free models,** and keep their line ends. Before, each such edit was refused.
+- **Tests that use Git pass also with the Git of Homebrew.** It has a settings file in a folder that the closed rooms do not open, and Git gave up over that. Tests of a project then failed although nothing was wrong. All earlier versions with closed rooms have this fault; there, `agentos checks outside` helps.
 - A check can no longer read what you type in the terminal while it runs.
 
 ## 0.3.4 (31 December 2026)

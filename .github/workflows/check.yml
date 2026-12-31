@@ -255,6 +255,24 @@ jobs:
           Check "the exit code arrives: $said" ($LASTEXITCODE -eq $said)
           wsl.exe -d Ubuntu-24.04 --exec bash -c '~/.agentos/venv-*/bin/python -I keys.py'
           Check 'Windows protects the keys' ($LASTEXITCODE -eq 0)
+          # A project as Git for Windows makes it. Ubuntu knows no name for Git, and takes the line
+          # ends for changes. What AgentOS says about both has to help here, in PowerShell.
+          function Doctor { ((agentos doctor) -join ' ') -replace '\s+', ' ' }
+          $project = New-Item -ItemType Directory "$env:USERPROFILE\my project"
+          Push-Location $project
+          git init -q
+          Set-Content a.txt "one`r`ntwo"
+          git -c core.autocrlf=true add -A
+          git -c user.name=me -c user.email=me@example.invalid commit -qm start
+          $said = Doctor
+          Check 'a new Ubuntu has no name for Git, and doctor says it' ($said -like '*git config user.name*')
+          Check 'only the line ends differ, and doctor says it' ($said -like '*core.autocrlf true*')
+          git config user.name "Your Name"
+          git config user.email "you@example.com"
+          git config core.autocrlf true
+          $said = Doctor
+          Check 'both help' ($said -notlike '*git config*')
+          Pop-Location
           Push-Location $env:SystemRoot
           agentos --version
           Check 'a folder of Windows is no project' ($LASTEXITCODE -eq 1)

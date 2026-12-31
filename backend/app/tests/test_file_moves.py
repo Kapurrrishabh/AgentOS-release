@@ -8,6 +8,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -207,12 +208,18 @@ def test_folders_that_nobody_sorts(
 # -- names ----------------------------------------------------------------------------------------
 
 
+def day(seconds: int) -> str:
+    """Of the place where this computer stands. Elsewhere it can be the day before."""
+    return time.strftime("%Y-%m-%d", time.localtime(seconds))
+
+
 def test_renaming_keeps_the_ending_and_the_order(mine: Path, production_db: Session) -> None:
     before = state(mine)
     plan = rename_plan(mine, to="Trip {n} {date}", only="*.png,*.jpg")
     assert [(move.source, move.target) for move in plan.moves] == [
-        ("a.png", "Trip 01 2023-11-15.png"), ("b.JPG", "Trip 02 2023-12-19.JPG"),
-    ]  # fmt: skip
+        ("a.png", f"Trip 01 {day(1_700_000_000)}.png"),
+        ("b.JPG", f"Trip 02 {day(1_703_000_000)}.JPG"),
+    ]
     assert carry_out(production_db, plan).moved == 2
     assert not rename_plan(mine, to="Trip {n} {date}", only="Trip*").moves, "called that already"
     assert bring_back(production_db, way_back(last_run(production_db))).moved == 2  # type: ignore[arg-type]

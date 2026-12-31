@@ -42,6 +42,8 @@ from app.security import agent_sandbox  # noqa: E402
 from app.security.data_policy import DataClass  # noqa: E402
 from app.tests.fake_agent import may_write_beside_itself, read_log  # noqa: E402
 
+_OWN_PLACES = agent_sandbox._own_places
+
 
 @pytest.fixture(autouse=True)
 def isolated_agentos(tmp_path_factory) -> Iterator[None]:
@@ -82,9 +84,9 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path_factory) -> Iterator[None
     monkeypatch.setattr("app.security.person_only._marked_above", lambda: False)
 
     # The stand-ins for agents run in the real sandbox. They only may write their log.
-    monkeypatch.setattr(
-        agent_sandbox, "_own_places", may_write_beside_itself(agent_sandbox._own_places)
-    )
+    # Always from the rules of the program. A test can leave its own behind, and more than a hundred
+    # around each other are too long for macOS.
+    monkeypatch.setattr(agent_sandbox, "_own_places", may_write_beside_itself(_OWN_PLACES))
 
     monkeypatch.setattr(agent_sandbox, "_this_python", list)  # They are written for this Python.
     # The stand-ins for the package of Codex do not know its rules. ``test_agent_sandbox`` does.
