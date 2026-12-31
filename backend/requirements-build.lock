@@ -1,0 +1,5 @@
+# The one tool that packs the wheel, with its hash. scripts/release.py uses exactly this version, so
+# that the same source always gives the same file. Nothing of it is part of AgentOS.
+# To renew: pip download --no-deps setuptools, then shasum -a 256 on the file.
+setuptools==84.2.1 \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

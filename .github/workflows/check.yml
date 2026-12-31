@@ -1,0 +1,266 @@
+# Lint, all tests in four parts, and installations from nothing: on a Mac with Apple silicon, on
+# Linux, and on Windows with WSL 2.
+#
+# It needs no secret and can only read the code. Tests never use a real coding agent, a hosted
+# model, a Keychain or an account. In a private repository, minutes on macOS count ten times, so a
+# newer push stops the run of the one before, and drafts of a pull request are left out.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      # Actions are named by their commit, because a tag can be moved to other code.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install ruff==0.17.8
+      - run: python -m ruff check --no-cache app
+        working-directory: backend
+      - run: python -m ruff check --no-cache --config pyproject.toml ../scripts
+        working-directory: backend
+      - run: for file in scripts/*.sh; do /bin/bash -n "$file"; done
+
+  tests:
+    if: ${{ !github.event.pull_request.draft }}
+    needs: lint
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, ubuntu-24.04]
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          # Ubuntu 24.04, which WSL gives to a person, has 3.12.
+          python-version: ${{ runner.os == 'Linux' && '3.12' || '3.13' }}
+      # Ubuntu 24.04 lets no program close itself off without a rule of AppArmor. These are the
+      # lines that scripts/install.sh tells a person to type, so they are tried here as well.
+      - &linux
+        name: What AgentOS needs on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv bubblewrap git curl unzip apparmor-profiles
+          sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev true
+      - name: Install the packages by their hashes, then the test tools
+        run: |
+          python -m pip install --only-binary :all: --require-hashes -r backend/requirements-extras.lock
+          python -m pip install pytest==9.2.0 pytest-asyncio==1.5.0 ruff==0.17.8
+          python -m pip install --no-deps -e ./backend
+      - name: Test part ${{ matrix.part }} of 4
+        working-directory: backend
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          # Every fourth file, so that a new test file is never forgotten.
+          files=$(ls app/tests/test_*.py | awk -v part="$PART" 'NR % 4 == part')
+          python -m pytest -q -p no:cacheprovider $files
+
+  install:
+    if: ${{ !github.event.pull_request.draft }}
+    needs: lint
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          # Ubuntu 24.04, which WSL gives to a person, has 3.12.
+          python-version: ${{ runner.os == 'Linux' && '3.12' || '3.13' }}
+      - *linux
+      - run: python scripts/release.py --check clean_install
+      - run: python scripts/release.py --verify dist/release-manifest.json
+
+  # The one line for PowerShell, for real: the package is made in Ubuntu, a small server there gives
+  # it out by https, and install.ps1 fetches it like a person does.
+  #
+  # The image of windows-2025 has WSL 2, without a Linux in it ("Default, WSLv2" in
+  # https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md, put
+  # there by images/windows/scripts/build/Install-WSL2.ps1). It needs a virtual machine inside the
+  # one of GitHub, which is "technically possible" but "not officially supported":
+  # https://docs.github.com/en/actions/concepts/runners/github-hosted-runners
+  # So if this job fails before "Make the package", look there first.
+  windows:
+    if: ${{ !github.event.pull_request.draft }}
+    needs: lint
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      WSL_UTF8: 1
+      # Git Bash would turn each path of Linux into one of Windows.
+      MSYS_NO_PATHCONV: 1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Ubuntu 24.04 with a user who is not root
+        run: |
+          wsl.exe --version
+          wsl.exe --install -d Ubuntu-24.04 --no-launch
+          # In brackets, so that Bash has read all of it before a program can take the rest.
+          wsl.exe -d Ubuntu-24.04 -u root --exec bash -s <<'END'
+          {
+            set -euo pipefail
+            adduser --disabled-password --gecos '' wanda
+            echo 'wanda ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/wanda
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y python3-venv bubblewrap git curl unzip openssl
+            exit
+          } </dev/null
+          END
+          wsl.exe --manage Ubuntu-24.04 --set-default-user wanda
+          wsl.exe --terminate Ubuntu-24.04
+      - name: Make the package
+        run: |
+          # With the line ends of Linux, whatever the Git of Windows did to the files here.
+          git -c core.autocrlf=false archive --output=source.tar HEAD
+          wsl.exe -d Ubuntu-24.04 --exec bash -s <<'END'
+          {
+            set -euo pipefail
+            here=$PWD
+            mkdir ~/source ~/site
+            tar -xf source.tar -C ~/source
+            cd ~/source
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/pyproject.toml | head -1)
+            python3 scripts/pack_for_testers.py --out ~/site \
+              --address "https://localhost/agentos-$version-beta.zip"
+            cd ~
+            openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+              -addext subjectAltName=DNS:localhost -keyout key.pem -out cert.pem
+            sudo cp cert.pem /usr/local/share/ca-certificates/site.crt
+            sudo update-ca-certificates
+            cp cert.pem "$here/site.crt"
+            exit
+          } </dev/null
+          END
+          # Whether Windows really locks a key for AgentOS and opens it again, also for a new window.
+          cat >keys.py <<'END'
+          import tempfile
+          from pathlib import Path
+
+          from app.credentials.security import verify_secure_keyring_backend
+          from app.credentials.windows_vault import WindowsVault, _opened
+
+          status = verify_secure_keyring_backend()
+          assert status.is_secure and status.backend_name == "WindowsVault", status.reason
+          with tempfile.TemporaryDirectory() as folder:
+              file = Path(folder) / "keys.json"
+              assert WindowsVault(file).problem() is None, WindowsVault(file).problem()
+              WindowsVault(file).set_password("test", "api_key", "a-key-of-this-test")
+              _opened.clear()
+              assert WindowsVault(file).get_password("test", "api_key") == "a-key-of-this-test"
+              assert "a-key-of-this-test" not in file.read_text()
+          print("Windows keeps the keys.")
+          END
+          cat >serve.py <<'END'
+          import functools, http.server, ssl
+
+          home = "/home/wanda"
+          pages = functools.partial(http.server.SimpleHTTPRequestHandler, directory=f"{home}/site")
+          server = http.server.ThreadingHTTPServer(("", 443), pages)
+          context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain(f"{home}/cert.pem", f"{home}/key.pem")
+          server.socket = context.wrap_socket(server.socket, server_side=True)
+          server.serve_forever()
+          END
+      - name: The one line for PowerShell
+        shell: powershell # The 5.1 that every Windows has.
+        run: |
+          [void] (Import-Certificate -FilePath site.crt -CertStoreLocation Cert:\LocalMachine\Root)
+          Start-Process wsl.exe '-d Ubuntu-24.04 -u root --exec python3 serve.py' -WindowStyle Hidden
+          $line = 'https://localhost/install.ps1'
+          foreach ($try in 1..30) {
+              try { [void] (irm $line); break } catch { if ($try -eq 30) { throw } }
+              Start-Sleep 1
+          }
+          function Check([string] $what, [bool] $good) {
+              if (-not $good) { throw "Wrong: $what" }
+              Write-Host "Right: $what"
+          }
+          $command = "$env:LOCALAPPDATA\AgentOS\bin\agentos.cmd"
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+
+          $env:AGENTOS_DISTRO = 'Nothing'
+          irm $line | iex
+          Check 'it stops if there is no such Linux' ($LASTEXITCODE -eq 1)
+          $env:AGENTOS_DISTRO = ''
+
+          wsl.exe -d Ubuntu-24.04 -u root --exec apt-get remove -y -q unzip
+          irm $line | iex
+          Check 'it stops if a package is missing and nobody can say yes' ($LASTEXITCODE -eq 1)
+          wsl.exe -d Ubuntu-24.04 -u root --exec apt-get install -y -q unzip
+
+          $env:AGENTOS_PLAN = 1
+          irm $line | iex
+          Check 'the plan works' ($LASTEXITCODE -eq 0)
+          Check 'the plan changes nothing' (-not (Test-Path $command))
+          $env:AGENTOS_PLAN = ''
+
+          irm $line | iex
+          Check 'the installation works' ($LASTEXITCODE -eq 0)
+          Check 'its folder is on the PATH' (
+              [Environment]::GetEnvironmentVariable('Path', 'User') -like '*\AgentOS\bin*')
+          agentos --version
+          Check 'agentos works in this window' ($LASTEXITCODE -eq 0)
+          cmd.exe /c 'agentos --version && echo and goes on'
+          Check 'agentos works in the command prompt' ($LASTEXITCODE -eq 0)
+
+          # A missing agent is no fault here. The answer has to be the same as inside of Linux.
+          agentos doctor
+          $said = $LASTEXITCODE
+          wsl.exe -d Ubuntu-24.04 --exec bash -lc '~/.local/bin/agentos doctor >/dev/null'
+          Check "the exit code arrives: $said" ($LASTEXITCODE -eq $said)
+          wsl.exe -d Ubuntu-24.04 --exec bash -c '~/.agentos/venv-*/bin/python -I keys.py'
+          Check 'Windows protects the keys' ($LASTEXITCODE -eq 0)
+          Push-Location $env:SystemRoot
+          agentos --version
+          Check 'a folder of Windows is no project' ($LASTEXITCODE -eq 1)
+          Pop-Location
+
+          pwsh -NoProfile -Command "irm $line | iex; if (`$LASTEXITCODE) { throw 'It did not work.' }"
+          Check 'it works again, and in the newer PowerShell' ($LASTEXITCODE -eq 0)
+
+          $env:AGENTOS_UNINSTALL = 1
+          irm $line | iex
+          Check 'it can be removed' (($LASTEXITCODE -eq 0) -and -not (Test-Path $command))
+          Check 'the PATH is as it was before' (
+              [string] [Environment]::GetEnvironmentVariable('Path', 'User') -eq [string] $path)
+          $global:LASTEXITCODE = 0
