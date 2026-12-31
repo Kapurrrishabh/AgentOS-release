@@ -678,7 +678,7 @@ class ProviderOnboardingService:
                 "Local Ollama is not currently reachable; start Ollama to enable zero-cost "
                 "local inference."
             )
-        if not keychain.is_secure:
+        if not (keychain.is_secure and keychain.available):
             suggestions.append(
                 as_said_here(
                     f"Secure OS Keychain unavailable ({keychain.reason}). Hosted API keys "

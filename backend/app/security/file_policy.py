@@ -33,7 +33,7 @@ import os
 import re
 import stat
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -1288,6 +1288,26 @@ def _names(pattern: str, path: str) -> bool:
         return False
 
 
+def _settings_in(base: Path) -> Iterator[Path]:
+    """The settings that lie here, by the names on the disk. ``CLAUDE.md`` is ``claude.md`` for
+    this list and for a Mac, but not for Linux."""
+    known: dict[Path, list[str]] = {}
+
+    def called(folder: Path, name: str) -> Iterator[Path]:
+        first, _, rest = name.partition("/")
+        if folder not in known:
+            try:
+                known[folder] = os.listdir(folder)
+            except OSError:
+                known[folder] = []
+        for entry in known[folder]:
+            if unicodedata.normalize("NFKC", entry).casefold() == first:
+                yield from called(folder / entry, rest) if rest else [folder / entry]
+
+    for name in TOOL_SETTINGS:
+        yield from called(base, name)
+
+
 def behind_links(root: Path) -> list[Path]:
     """The places inside of ``root`` that settings lead to, if the project keeps them as links.
 
@@ -1295,8 +1315,7 @@ def behind_links(root: Path) -> list[Path]:
     name that nobody would look at twice.
     """
     base, found = root.resolve(), []
-    for name in TOOL_SETTINGS:
-        place = base / name
+    for place in _settings_in(base):
         try:
             real = place.resolve() if place.is_symlink() else place
         except (OSError, RuntimeError):  # A link that leads to itself.

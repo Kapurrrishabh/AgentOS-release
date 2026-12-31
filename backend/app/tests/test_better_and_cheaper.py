@@ -22,6 +22,7 @@ from app.database.models import (
     Task,
     WorkerRun,
 )
+from app.here import MAC
 from app.inference.rate_limiter import LONGEST_PAUSE, RateLimiter
 from app.models.provider import quota_units
 from app.observability.performance import Tokens
@@ -650,7 +651,8 @@ def test_a_clone_goes_away_even_if_a_program_locked_it(tmp_path: Path) -> None:
     (kept / "mine.txt").write_text("x")
     (clone / "deep/a.txt").write_text("x")
     (clone / "link").symlink_to(kept)
-    subprocess.run(["/usr/bin/chflags", "uchg", str(clone / "deep/a.txt")], check=True)
+    if MAC:
+        subprocess.run(["/usr/bin/chflags", "uchg", str(clone / "deep/a.txt")], check=True)
     (clone / "deep").chmod(0)
     clone.chmod(0)
     sweep(clone)

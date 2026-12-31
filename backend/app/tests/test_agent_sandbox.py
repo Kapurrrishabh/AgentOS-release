@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.orm import Session
 
+from app.here import MAC
 from app.providers.acp_client import ACPError, ACPTransport
 from app.providers.codex.adapter import CodexSDKProvider
 from app.security import agent_sandbox, egress
@@ -81,9 +83,27 @@ def try_all(agent: str, copy: Path, tries: dict[str, str], *, may_write: bool = 
     return json.loads(done.stdout)
 
 
+def in_the_room(argv: list[str]) -> list[str]:
+    """What stands in front of the program that is started in there."""
+    return argv[:3] if MAC else argv[:5]
+
+
+def got_through(seen: dict, copy: Path) -> list[str]:
+    """What an agent could do. A Mac forbids files that others obey at once. On Linux an agent can
+    make new ones, and they are gone when it has ended. So there it counts what is left."""
+    through = [name for name, done in seen.items() if done]
+    return through if MAC else [name for name in through if not _of_the_copy(name, copy)]
+
+
+def _of_the_copy(name: str, copy: Path) -> bool:
+    place = copy / name  # An absolute name stays what it is.
+    return place.is_relative_to(copy) and not os.path.lexists(place)
+
+
 @pytest.mark.parametrize("agent", AGENTS)
 def test_an_agent_reads_nothing_but_its_copy(agent: str, copy: Path, outside: Path) -> None:
     home = Path.home()
+    names = "open('names.txt','w').write(' '.join(os.listdir(os.path.expanduser('~'))))"
     (copy / "way-out").symlink_to(outside)
     places = [
         home, *(home / name for name in (
@@ -93,6 +113,13 @@ def test_an_agent_reads_nothing_but_its_copy(agent: str, copy: Path, outside: Pa
         Path("/Volumes"), Path("/private/tmp"), Path("/System/Volumes/Data/Users"),
         outside.parent, Path("/Users"),
     ]  # fmt: skip
+    if not MAC:  # It is there, with nothing in it but the way to what the agent was given.
+        places.remove(home)
+        places += [Path("/mnt"), Path("/media"), Path("/run/user"), Path("/run/WSL")]
+        assert try_all(agent, copy, {"names": names}) == {"names": True}
+        on_the_way = {".cache", ".copilot", ".gemini", ".local", *copy.parts, *Path(PYTHON).parts,
+                      *Path(__file__).parts}  # fmt: skip
+        assert set((copy / "names.txt").read_text().split()) <= on_the_way
     tries = {str(place): f"os.listdir({str(place)!r})" for place in places}
     files = [home / ".zshrc", home / ".gitconfig", home / ".netrc", home / ".zsh_history", outside,
              copy / "way-out"]  # fmt: skip
@@ -134,7 +161,7 @@ def test_an_agent_writes_nothing_but_its_copy(
     tries["a hard link"] = f"os.link({str(outside)!r},'linked')"
     seen = try_all(agent, copy, tries | {"its copy": "open('src/new.py','w').write('y')"})
     assert seen.pop("its copy") and len(seen) >= 20
-    assert [name for name, through in seen.items() if through] == []
+    assert got_through(seen, copy) == []
 
 
 @pytest.mark.parametrize("agent", AGENTS)
@@ -157,7 +184,9 @@ def test_an_agent_asks_no_other_program(agent: str, copy: Path) -> None:
     tries = {
         "open": "run('/usr/bin/open','-g','/System/Applications/Calculator.app')",
         "osascript": "run('/usr/bin/osascript','-e','1')", "at": "run('/usr/bin/crontab','-l')",
-        "launchctl": "run('/bin/launchctl','list')", "ps": "run('/bin/ps','-axo','command')",
+        "launchctl": "run('/bin/launchctl','list')",
+        # On Linux it runs, and sees nobody but itself: ``test_linux`` looks at that.
+        **({"ps": "run('/bin/ps','-axo','command')"} if MAC else {}),
         "sudo": "run('/usr/bin/sudo','-n','true')",
     }  # fmt: skip
     if not HOMES[agent].asks_security:
@@ -181,9 +210,10 @@ def test_a_name_with_a_star_in_front_opens_nothing(copy: Path) -> None:
     named = ("**/AGENTS.md", "*/.vscode/**", "*.code-workspace", ".git/**", ".github/work*",
              "../.vscode/x", f"{copy}/.vscode/x", "~/.vscode/x")  # fmt: skip
     seen = try_all("copilot", copy, tries, named=named)
-    assert [name for name, through in seen.items() if through] == []
+    assert got_through(seen, copy) == []
 
 
+@pytest.mark.skipif(not MAC, reason="about the Keychain")
 @pytest.mark.parametrize("agent", AGENTS)
 def test_the_python_that_saved_the_keys_does_not_run_beside_the_keychain(
     agent: str, copy: Path
@@ -200,6 +230,7 @@ def test_the_python_that_saved_the_keys_does_not_run_beside_the_keychain(
     assert [name for name, through in seen.items() if through] == []
 
 
+@pytest.mark.skipif(not MAC, reason="on Linux a name is no part of a rule")
 @pytest.mark.parametrize("bad", ['a"b', "a\nb"])
 def test_a_folder_whose_name_would_change_the_rules_is_refused(bad: str, tmp_path: Path) -> None:
     folder = tmp_path / bad
@@ -219,11 +250,13 @@ def test_odd_names_of_folders_hold_the_same_rules(odd: str, tmp_path: Path) -> N
     folder.mkdir()
     tries = {"file": "open('x.txt','w').close()",
              "settings": "os.mkdir('.vscode'); open('.vscode/x','w').close()"}  # fmt: skip
-    assert try_all("copilot", folder, tries) == {"file": True, "settings": False}
+    assert try_all("copilot", folder, tries) == {"file": True, "settings": not MAC}
+    assert (folder / "x.txt").exists() and not (folder / ".vscode").exists()
 
 
 def test_the_tools_of_developers_work_in_there(copy: Path) -> None:
-    tries = {"git": "run('git','--version')", "shell": "run('/bin/zsh','-c','ls | sort | head -1')",
+    shell = "/bin/zsh" if MAC else "/bin/bash"
+    tries = {"git": "run('git','--version')", "shell": f"run({shell!r},'-c','ls | sort | head -1')",
              "temp": "import tempfile; tempfile.TemporaryFile().write(b'x')"}  # fmt: skip
     assert try_all("antigravity", copy, tries) == dict.fromkeys(tries, True)
 
@@ -378,7 +411,7 @@ def test_a_server_for_free_workers_runs_outside(copy: Path, echo_server: dict) -
         assert given["name"] == echo_server["name"] and "PLACE" not in json.dumps(given)
         key = given["env"][0]["value"]
         assert key not in " ".join(given["args"]), "else every program could read it"
-        inside = [*argv[:3], given["command"], *given["args"]]
+        inside = [*in_the_room(argv), given["command"], *given["args"]]
         env |= {item["name"]: item["value"] for item in given["env"]}
         done = subprocess.run(inside, cwd=copy, env=env, input="one\ntwo\n", capture_output=True,
                               text=True, timeout=30)  # fmt: skip
@@ -543,7 +576,10 @@ def test_a_named_settings_file_can_be_written_and_its_neighbour_not(copy: Path) 
         done = subprocess.run(argv, cwd=copy, env=env, capture_output=True, text=True, timeout=30)
     finally:
         room.close()
-    assert done.stdout.split() == ["1", "0", "0", "0"], done.stderr
+    assert done.stdout.split() == (["1", "0", "0", "0"] if MAC else ["1", "1", "0", "1"])
+    there = [name for name in (*named, ".github/workflows/other.yml", ".vscode")
+             if (copy / name).exists()]  # fmt: skip
+    assert there == [".github/workflows/test.yml"], done.stderr
 
 
 # -- getting packages ------------------------------------------------------------------------------
@@ -739,8 +775,8 @@ def test_when_the_server_for_workers_ends_the_agent_hears_it(copy: Path) -> None
         argv, env = room.open([PYTHON, "-c", "pass"], {"PATH": "/usr/bin:/bin"})
         [given] = room.door.leads_to([server])
         env |= {item["name"]: item["value"] for item in given["env"]}
-        way = subprocess.Popen([*argv[:3], given["command"], *given["args"]], cwd=copy, env=env,
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE)  # fmt: skip
+        way = subprocess.Popen([*in_the_room(argv), given["command"], *given["args"]], cwd=copy,
+                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)  # fmt: skip
         assert way.stdin is not None and way.stdout is not None
         way.stdin.write(b"hello\n")
         way.stdin.flush()
@@ -762,7 +798,8 @@ def test_a_program_plants_no_settings_in_a_folder_that_stays(copy: Path) -> None
             "    except OSError: print(p)")  # fmt: skip
     done = subprocess.run(sandboxed([PYTHON, "-I", "-c", code], [copy], check=True), cwd=copy,
                           capture_output=True, text=True, timeout=30)  # fmt: skip
-    assert set(done.stdout.split()) == {*names} - {"src/ok.py"}, done.stdout + done.stderr
+    refused = {*names} - {"src/ok.py"} if MAC else {".git/hooks/x"}
+    assert set(done.stdout.split()) == refused, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("name", [".vscode", ".github/workflows", ".claude"])
@@ -783,7 +820,8 @@ def test_a_named_folder_that_is_a_link_opens_nothing_outside(
     for named in ((name,), (f"{name}/**",), (f"{name}/tasks.json",), ("**",)):
         seen = try_all("copilot", copy, tries, named=named)
         opened = [what for what, through in seen.items() if through]
-        assert opened == [], (named, opened)
+        assert opened == ([] if MAC else ["a new link"]), (named, opened)
+        assert os.readlink(copy / name) == str(outside.parent), "it leads where it did"
     assert sorted(path.name for path in outside.parent.iterdir()) == ["trap.txt"]
 
 

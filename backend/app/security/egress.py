@@ -17,9 +17,11 @@ import asyncio
 import base64
 import hmac
 import ipaddress
+import os
 import secrets
 import signal
 import socket
+import sys
 import threading
 from collections.abc import Iterable, Mapping
 from contextlib import suppress
@@ -29,6 +31,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.here import MAC
 from app.providers import own_group
+from app.security import fence_run
 from app.security.env_policy import INSIDE_AN_AGENT, EnvProfile, SubprocessEnvSanitizer
 
 HELLO_BYTES = 16_384  # The first message of TLS, with the name of the server in it.
@@ -42,14 +45,6 @@ _RELAY = (
     + KEY
     # When the server is gone, the agent has to hear it. The shell alone would wait for ``cat``.
     + "\"; exec cat; } | { /usr/bin/nc 127.0.0.1 \"$2\"; kill $$; }"
-)
-# Linux does not always have ``nc``, but the shell itself can do it there.
-_RELAY_ON_LINUX = (
-    # What runs beside the shell gets no input by itself, so that is given another number first.
-    'exec 3<>"/dev/tcp/127.0.0.1/$2" 4<&0 || exit 1; '
-    "{ printf 'WORKERS %s HTTP/1.1\\r\\nProxy-Authorization: Basic %s\\r\\n\\r\\n' \"$1\" \"$"
-    + KEY
-    + '"; exec cat <&4; } >&3 & cat <&3; kill $!'
 )
 SERVERS_AT_ONCE = 2  # Of the server for free workers. Each is a program with a memory of its own.
 KEPT = 500  # Attempts that are remembered. A program can try without end.
@@ -181,10 +176,11 @@ class Door:
             given.append(
                 {
                     "name": name,
-                    "command": "/bin/sh" if MAC else "/bin/bash",
-                    "args": [
-                        "-c", _RELAY if MAC else _RELAY_ON_LINUX, "relay", name, str(self.port)
-                    ],
+                    "command": "/bin/sh" if MAC else os.path.realpath(sys.executable),
+                    "args": ["-c", _RELAY, "relay", name, str(self.port)] if MAC
+                    # There ``nc`` is often missing. This file is in the room already.
+                    else ["-I", "-S", os.path.realpath(fence_run.__file__), "--workers", name,
+                          str(self.port), KEY],
                     "env": [{"name": KEY, "value": self._said()}],
                 }
             )

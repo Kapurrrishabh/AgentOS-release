@@ -341,7 +341,7 @@ Python 3.12 or later, tests run on 3.13. The `Makefile` expects a virtual enviro
 
 | Command | What it does |
 |---|---|
-| `make test`, `make lint` | All tests; Ruff. For 0.3.2: 6,154 passed, 14 skipped, none failed |
+| `make test`, `make lint` | All tests; Ruff. The last results stand in [STATUS.md](STATUS.md) |
 | `make docs` | Writes the lists of commands and settings into `docs/USER_GUIDE.md`, from the code (`scripts/guide.py`, `generate_cli_docs.py`, `generate_settings_docs.py`). Do not edit these lists by hand |
 | `make wheel` | Packs the program. The same source gives the same file |
 | `make release PREVIOUS=<older wheel or commit>` | Packs it and runs tests, lint, a search for known weak packages, a clean installation and an upgrade. The manifest names each check that did not run |
@@ -354,7 +354,7 @@ With `--address <https address of the zip file>` it also writes `get.sh`, for th
 
 **Tests** use a temporary data folder, no Keychain, no real agent and no real model (`tests/conftest.py`). They also change defaults: the class is `PUBLIC`, the way is `tree`, three agents may work, and a senior needs no yes. A test about one of these rules has to switch it back on. Green tests are not enough: one candidate of 0.3.1 passed all 6,052 and was rejected by the review for a privacy fault.
 
-**On GitHub,** `.github/workflows/check.yml` runs lint, all tests in four parts and one clean installation on a Mac. It needs no secret. The file has not been pushed yet, so it has never run there.
+**On GitHub,** `.github/workflows/check.yml` runs lint, all tests in eight parts on a Mac and on Linux, a clean installation on both, and on a real Windows the one line for PowerShell, the closed rooms and whole changes in WSL. It needs no secret and can only read. `.github/workflows/release.yml` begins with a tag such as `v0.3.5`: it packs that version from exactly this source, offers it as a pre-release, and tries the one line from its real address on all three systems. If it fails on one of them, the release becomes a draft again, which nobody else can see. Only the owner pushes a tag, after `check.yml` has passed for the same commit.
 
 **A release** needs full tests, an internal review that tries to break it, a yes of the owner, and a way back. The gates for production stand in [STATUS.md](STATUS.md).
 

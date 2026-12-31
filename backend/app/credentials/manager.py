@@ -435,8 +435,9 @@ class CredentialManager:
         """Delete secret from Keychain (if present) and mark metadata revoked."""
         ptype = provider_type.lower()
         backend_status = self.check_backend()
-        if backend_status.is_secure and backend_status.available:
-            backend = self.require_secure_backend()
+        if backend_status.is_secure:
+            # In WSL also while Windows does not answer. Else the key would stay, and nobody knew.
+            backend = secure_store(self._keyring_backend or store_of_this_computer())
             service, account = self._keychain_coords(ptype, credential_name)
             try:
                 # Not read before that: in WSL this works also while Windows does not answer.

@@ -27,7 +27,6 @@ from app.security.egress import Door, Passed
 from app.security.file_policy import (
     TOOL_SETTINGS,
     behind_links,
-    may_change_settings,
     sets_up_tools,
 )
 from app.security.sandbox import (
@@ -211,13 +210,13 @@ def agent_profile(
     )
 
 
-def _wanted(copy: Path, named: Sequence[str]) -> str:
-    """The settings files that the person named, and the folders above them, which may be made.
+def _named_settings(copy: Path, named: Sequence[str]) -> list[str]:
+    """The settings files and folders that the person named, as a place in the copy.
 
     Only what stands before the first ``*`` is a name. ``**/AGENTS.md`` begins with none, and must
     not open the whole copy.
     """
-    rules = []
+    found = []
     for item in named:
         name, half = item.split("*")[0], False
         if "*" in item and not name.endswith("/"):  # ``.github/work*``: the folder is the name.
@@ -231,6 +230,14 @@ def _wanted(copy: Path, named: Sequence[str]) -> str:
         # open that folder, because rules hold for the place behind a link.
         if (place := copy.resolve() / name).resolve() != place:
             continue
+        found.append(name)
+    return found
+
+
+def _wanted(copy: Path, named: Sequence[str]) -> str:
+    """The rules for them, and for the folders above them, which may be made."""
+    rules = []
+    for name in _named_settings(copy, named):
         rules.append(f"(subpath {quoted(copy / name)})")
         rules += [f"(literal {quoted(copy / up)})" for up in Path(name).parents if up.name]
     return " ".join(dict.fromkeys(rules))
@@ -293,14 +300,12 @@ class ClosedRoom:
         if self.may_write:
             writes.append(self.copy)
 
-            def released(name: str) -> bool:
-                return may_change_settings(name, self.named) and not _of_git(name)
-
+            named = [name for name in _named_settings(self.copy, self.named) if not _of_git(name)]
             try:
-                kept = linux_fence.kept_as_it_is(self.copy, check=True, released=released)
+                kept = linux_fence.kept_as_it_is(self.copy, check=True, named=named)
             except linux_fence.CannotFenceError as exc:
                 raise NoSandboxError(str(exc)) from exc
-            self._planted = linux_fence.Planted([self.copy], check=True, released=released)
+            self._planted = linux_fence.Planted([self.copy], check=True, named=named)
         else:
             reads.append(self.copy)
         try:

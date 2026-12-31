@@ -1,0 +1,154 @@
+# Offers a version to everybody, from a tag such as v0.3.5. The package is made here, from exactly
+# this source, so everyone can see what it was made of. Then the one line of the guide is tried
+# from its real address on a Mac, on Linux and on Windows. If it fails on one of them, the release
+# is taken back: it becomes a draft, which only the owner can see.
+#
+# It begins only if .github/workflows/check.yml has passed for the same commit.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ github.ref_name }}
+  PLACE: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
+
+jobs:
+  offer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: All tests have passed for this very commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api --jq .total_count \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$GITHUB_SHA&status=success&event=push&branch=main")
+          [ "$passed" -gt 0 ] || { echo "check.yml has not passed for $GITHUB_SHA."; exit 1; }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - name: Pack it
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/pyproject.toml | head -1)
+          [ "$TAG" = "v$version" ] || { echo "The tag is $TAG and the version $version."; exit 1; }
+          # The packer refuses a file that names the person who packs it. "runner", the name here,
+          # is an ordinary word of the program.
+          HOME=$(mktemp -d) python scripts/pack_for_testers.py --out dist \
+            --address "$PLACE/agentos-$version-beta.zip"
+          (cd dist && sha256sum -- *.zip get.sh install.ps1 | tee SHA256SUMS)
+          # What is new in it, from the list of changes.
+          awk -v head="## $version " 'index($0 " ", head) == 1 { on = 1; next } /^## / { on = 0 } on' \
+            CHANGELOG.md >notes.md
+          [ -s notes.md ] || { echo "CHANGELOG.md says nothing about $version."; exit 1; }
+          {
+            echo
+            echo "## Install"
+            echo
+            echo "On a Mac or Linux:"
+            echo
+            printf '```bash\ncurl -fsSL %s/get.sh | bash\n```\n' "$PLACE"
+            echo
+            echo "On Windows, in PowerShell:"
+            echo
+            printf '```powershell\nirm %s/install.ps1 | iex\n```\n' "$PLACE"
+            echo
+            echo "**This is a beta.** What it needs and what is still missing stands in the" \
+              "[README](https://github.com/$GITHUB_REPOSITORY#readme)."
+          } >>notes.md
+      - name: Offer it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "AgentOS ${TAG#v} (beta)" --notes-file notes.md \
+            dist/*.zip dist/get.sh dist/install.ps1 dist/SHA256SUMS
+
+  one_line:
+    needs: offer
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, ubuntu-24.04]
+    steps:
+      - name: What AgentOS needs on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv bubblewrap git curl unzip apparmor-profiles
+          sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+      - name: The one line, as a person types it
+        run: |
+          mkdir -p ~/.local/bin
+          curl -fsSL "$PLACE/get.sh" | bash -s -- --link-dir ~/.local/bin
+          ~/.local/bin/agentos --version | tee version.txt
+          grep -qx "AgentOS ${TAG#v}" version.txt
+          bash ~/.agentos/package/scripts/uninstall.sh
+          [ ! -e ~/.local/bin/agentos ]
+
+  one_line_on_windows:
+    needs: offer
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      WSL_UTF8: 1
+      MSYS_NO_PATHCONV: 1
+    steps:
+      - name: Ubuntu 24.04 with a user who is not root
+        run: |
+          wsl.exe --install -d Ubuntu-24.04 --no-launch
+          wsl.exe -d Ubuntu-24.04 -u root --exec bash -s <<'END'
+          {
+            set -euo pipefail
+            adduser --disabled-password --gecos '' wanda
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y python3-venv bubblewrap git curl unzip
+            exit
+          } </dev/null
+          END
+          wsl.exe --manage Ubuntu-24.04 --set-default-user wanda
+          wsl.exe --terminate Ubuntu-24.04
+      - name: The one line, as a person types it
+        shell: powershell
+        run: |
+          irm "$env:PLACE/install.ps1" | iex
+          if ($LASTEXITCODE) { throw 'It was not installed.' }
+          $said = agentos --version
+          $said
+          if ($said -notcontains "AgentOS $($env:TAG.Substring(1))") { throw 'Another version.' }
+
+  take_back:
+    needs: [offer, one_line, one_line_on_windows]
+    # Also if one of them ran out of time, which is no failure for GitHub.
+    if: >-
+      ${{ always() && needs.offer.result == 'success' && (needs.one_line.result != 'success' ||
+      needs.one_line_on_windows.result != 'success') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Nobody gets a version that does not install
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft
+          echo "The release is a draft now, because the one line did not work everywhere."
+          exit 1

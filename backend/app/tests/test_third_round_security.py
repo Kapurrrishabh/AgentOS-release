@@ -16,6 +16,7 @@ from rich.console import Console
 from sqlalchemy.orm import Session
 
 from app.database.models import IntegrationProposal, TaskCheckpoint, Workspace
+from app.here import MAC
 from app.security.display import columns, visible
 from app.security.git import diff_bytes, filters_from_worktree, git_environment
 from app.security.redaction import SecretRedactor
@@ -927,7 +928,8 @@ def approve_and_apply(term: Terminal, db: Session) -> str:
     return " ".join(term.type(f"/apply {short} --allow-protected --yes").split())
 
 
-@pytest.mark.parametrize("name", ["src/local.json", "src/private", "src/Local.JSON"])
+# On a Mac the last one is the same file as the first. On Linux it is another one.
+@pytest.mark.parametrize("name", ["src/local.json", "src/private", *(["src/Local.JSON"] * MAC)])
 def test_a_merge_never_replaces_a_file_that_git_ignores(
     name: str, repo: Path, agents: Path, production_db: Session  # noqa: F811
 ) -> None:

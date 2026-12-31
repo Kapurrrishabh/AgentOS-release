@@ -91,11 +91,17 @@ def store_of_this_computer() -> object:
 
     # Whoever names one in PYTHON_KEYRING_BACKEND gets that one, if it is secure.
     if WSL and not os.environ.get("PYTHON_KEYRING_BACKEND"):
-        from app.credentials.windows_vault import WindowsVault, powershell
+        from app.credentials.windows_vault import WindowsVault
 
-        if powershell() is not None:
-            return WindowsVault()
+        # Also while Windows does not answer. It says so when it is asked, and a key can be deleted.
+        return WindowsVault()
     return keyring.get_keyring()
+
+
+def _windows_answers() -> bool:
+    from app.credentials.windows_vault import powershell
+
+    return powershell() is not None
 
 
 def _backend_fqn(backend: object) -> str:
@@ -195,10 +201,7 @@ def verify_secure_keyring_backend(
             is_secure=False,
             available=False,
             reason=(
-                "Windows did not answer, and it protects the keys here. In /etc/wsl.conf, interop "
-                "and automount have to be on."
-                if WSL
-                else "This Linux has no key store that runs. AgentOS uses the one of the desktop "
+                "This Linux has no key store that runs. AgentOS uses the one of the desktop "
                 "(GNOME Keyring or KWallet), and never saves a key without one."
             ),
         )
@@ -213,6 +216,19 @@ def verify_secure_keyring_backend(
             reason=(
                 f"Rejected insecure keyring backend '{fqn}'; "
                 "AgentOS never falls back to plaintext credential storage."
+            ),
+        )
+
+    if cls_name == "WindowsVault" and not _windows_answers():
+        return KeychainBackendStatus(
+            platform=os_name,
+            backend_name=cls_name,
+            backend_module=cls_mod,
+            is_secure=True,
+            available=False,
+            reason=(
+                "Windows did not answer, and it protects the keys here. In /etc/wsl.conf, interop "
+                "and automount have to be on."
             ),
         )
 

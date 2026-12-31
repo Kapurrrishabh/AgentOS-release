@@ -30,6 +30,7 @@ from app.database.models import (
 from app.database.schema import SCHEMA_REVISION
 from app.database.session import create_agentos_engine, create_session_factory
 from app.diagnostics import Check, run_checks
+from app.here import MAC
 from app.inference.free_models import approve_models
 from app.inference.registry import InferenceModelRegistry
 from app.memory.markdown_store import MarkdownMemoryStore
@@ -674,7 +675,8 @@ def test_the_uninstall_plan_lists_and_removes_nothing(
         if line.strip().startswith(f"git -C {place}"):
             # As pasted into the shell of macOS, which takes a comment for more words there.
             typed = f"{line}\n[ $? = 0 ] || exit 3\n"
-            done = subprocess.run(["/bin/zsh", "-f", "-i", "-s"], input=typed, text=True)
+            shell = ["/bin/zsh", "-f", "-i", "-s"] if MAC else ["/bin/bash", "--norc", "-s"]
+            done = subprocess.run(shell, input=typed, text=True)
             assert done.returncode == 0, line
     assert "task-" not in git(repo, "for-each-ref")
     assert "agentos/my-own" in git(repo, "branch"), "what is mine stays"

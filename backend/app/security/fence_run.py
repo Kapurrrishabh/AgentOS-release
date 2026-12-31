@@ -135,9 +135,11 @@ def _ended(code: int) -> int:
 
 def _this_python() -> list[str]:
     """What the relay needs inside, if this Python does not belong to Linux itself."""
-    if os.path.realpath(sys.executable).startswith("/usr/"):
+    this = os.path.realpath(sys.executable)
+    if this.startswith("/usr/"):
         return []
-    parts = (os.path.join(sys.base_prefix, name) for name in ("bin", "lib", "lib64"))
+    whole = os.path.dirname(os.path.dirname(this))
+    parts = (os.path.join(whole, name) for name in ("bin", "lib", "lib64"))
     return [word for part in parts if os.path.exists(part) for word in ("--ro-bind", part, part)]
 
 
@@ -224,7 +226,27 @@ def inside(port: int, place: str, argv: list) -> int:
     return _ended(subprocess.call(argv))  # noqa: S603 - it is in the sandbox already
 
 
+def workers(name: str, port: int, key: str) -> int:
+    """From the agent to the server for free workers and back. It runs outside, behind the door."""
+    there = socket.create_connection(("127.0.0.1", port))
+    said = f"WORKERS {name} HTTP/1.1\r\nProxy-Authorization: Basic {os.environ[key]}\r\n\r\n"
+    there.sendall(said.encode())
+
+    def ask() -> None:
+        while words := os.read(0, 65536):
+            there.sendall(words)
+        there.shutdown(socket.SHUT_WR)
+
+    threading.Thread(target=ask, daemon=True).start()
+    while words := there.recv(65536):
+        os.write(1, words)
+    # When the server is gone the agent has to hear it, also while it waits to say more.
+    os._exit(1)
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--workers":
+        sys.exit(workers(sys.argv[2], int(sys.argv[3]), sys.argv[4]))
     if sys.argv[1] == "--inside":
         sys.exit(inside(int(sys.argv[2]), sys.argv[3], sys.argv[4:]))
     sys.exit(outside(json.loads(sys.argv[1]), sys.argv[2:]))

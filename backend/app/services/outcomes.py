@@ -242,8 +242,15 @@ _NOT_THE_CHANGE = re.compile(
     r"|command not found|not a git repository|no tests ran",
     re.I,
 )
+# There the closed copy has a network of its own. A database that runs outside is not in it.
+_NOBODY_THERE = re.compile(r"connection refused|\bECONNREFUSED\b", re.I)
 _MODULE = re.compile(r"[A-Za-z_@][\w@-]{0,80}")
 _MISSING = re.compile(r"no module named '?([\w.]+)|cannot find module '([^'\n]+)'", re.I)
+
+
+def _is_about_the_room(said: str) -> bool:
+    found = _NOT_THE_CHANGE.search(said) or (None if MAC else _NOBODY_THERE.search(said))
+    return found is not None
 
 
 def _asks_for_nothing_there(said: str, working_dir: Path, since: str) -> bool | None:
@@ -630,7 +637,7 @@ def try_checks(
             continue
         said = failures_in_short(str(check.get("said") or "").strip())
         its_own = _asks_for_nothing_there(said, working_dir, since)
-        closed = its_own is False or (its_own is None and _NOT_THE_CHANGE.search(said))
+        closed = its_own is False or (its_own is None and _is_about_the_room(said))
         tried.passed = False
         if closed or check.get("exit_code") is None:
             # Said, so that nobody takes the silence for a pass, and with the reason.

@@ -7,6 +7,7 @@ import os
 import re
 import select
 import sys
+import termios
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TextIO
 
@@ -54,7 +55,10 @@ def count_down(seconds: int, width: int, *, out: TextIO | None = None) -> bool:
     out = out or sys.stdout
     keyboard = sys.stdin.fileno()
     forget_typed_keys()
-    before = each_key_at_once(keyboard)
+    try:
+        before = each_key_at_once(keyboard)
+    except termios.error:
+        return False  # On Linux a window that is gone cannot even be asked.
     room = max(10, width - 1)
     try:
         for left in range(seconds, 0, -1):

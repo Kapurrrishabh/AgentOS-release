@@ -17,13 +17,16 @@ import time
 from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app import diagnostics, here
 from app.core import liveness, resources
 from app.credentials import security, windows_vault
+from app.credentials.manager import CredentialManager
 from app.credentials.windows_vault import VaultError, WindowsVault
 from app.delegation.patch import Edit, PatchError, PatchProposal, apply_patch
 from app.here import MAC
+from app.paths import resolve_app_paths
 from app.providers import executable
 from app.security import fence_run, linux_fence, person_only
 from app.security.agent_sandbox import ClosedRoom
@@ -168,14 +171,19 @@ def test_a_planted_file_is_found_although_it_has_the_number_of_an_old_one(tmp_pa
 
 
 def test_what_the_person_named_stays(tmp_path: Path) -> None:
-    def released(name: str) -> bool:
-        return name.casefold() == "agents.md"
-
-    _made(tmp_path, "src/a.py")
-    planted = Planted([tmp_path], check=True, released=released)
-    _made(tmp_path, "AGENTS.md", "CLAUDE.md")
+    _made(tmp_path, "src/a.py", ".github/workflows/old.yml", ".github/workflows/test.yml")
+    named = ["AGENTS.md", ".github/workflows/test.yml", ".vscode"]
+    assert kept_as_it_is(tmp_path, check=True, named=named) == [
+        tmp_path / ".github/workflows/old.yml"
+    ]
+    planted = Planted([tmp_path], check=True, named=named)
+    (tmp_path / ".github/workflows/test.yml").unlink()
+    _made(tmp_path, "AGENTS.md", "CLAUDE.md", ".github/workflows/test.yml", ".vscode/a.json",
+          ".github/workflows/new.yml", "sub/.vscode/a.json")  # fmt: skip
     planted.take_away()
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["AGENTS.md", "src"]
+    left = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
+    assert left == {"src/a.py", "AGENTS.md", ".vscode/a.json", ".github/workflows/old.yml",
+                    ".github/workflows/test.yml"}  # fmt: skip
 
 
 def test_it_is_taken_away_although_the_program_shut_it(tmp_path: Path) -> None:
@@ -313,9 +321,11 @@ def test_the_key_is_given_to_windows_without_showing_it(
     script = base64.b64decode(words[-1]).decode("utf-16-le")
     assert "::Protect(" in script and "CurrentUser" in script and "ReadLine" in script
     assert "very secret" not in script and base64.b64encode(b"very secret").decode() not in script
-    program.write_text("#!/bin/sh\nread line\necho \"cannot open $line\"\nexit 1\n")
-    with pytest.raises(VaultError) as refused:
-        windows_vault._ask_windows("Unprotect", b"very secret")
+    for code, kind in ((9, windows_vault.RefusedError), (1, VaultError)):
+        program.write_text(f"#!/bin/sh\nread line\necho \"cannot open $line\"\nexit {code}\n")
+        with pytest.raises(VaultError) as refused:
+            windows_vault._ask_windows("Unprotect", b"very secret")
+        assert type(refused.value) is kind
     assert base64.b64encode(b"very secret").decode() not in str(refused.value)
     monkeypatch.setattr(windows_vault, "powershell", lambda: None)
     with pytest.raises(VaultError):
@@ -411,7 +421,10 @@ def test_a_process_keeps_its_name_whatever_the_clock_says() -> None:
     assert said is not None and said.split()[1] == str(os.getpid())
     assert said.split()[3] == str(os.getuid())
     child.kill()
-    assert (liveness.ask_ps(child.pid, "stat=") or "Z") == "Z"
+    until = time.monotonic() + 5
+    while (state := liveness.ask_ps(child.pid, "stat=")) != "Z" and time.monotonic() < until:
+        time.sleep(0.01)
+    assert state == "Z", "it has ended, and nobody has asked how"
     child.wait()
     assert liveness.ask_ps(child.pid, "stat=") == "" and not liveness.is_owner_alive(theirs)
 
@@ -496,6 +509,51 @@ print("its own server")
     listening.close()
 
 
+@pytest.mark.skipif(not here.WSL or not has_sandbox(), reason="needs Windows around it")
+def test_a_program_starts_nothing_in_windows(tmp_path: Path) -> None:
+    """WSL starts a program of Windows for whoever asks, and that one has all rights of the person
+    there. The copy can hold such a program, or an agent can write one into it."""
+    disk = next(here.windows_disks())
+    real = disk / "Windows/System32/cmd.exe"
+    (tmp_path / "own.exe").write_bytes(real.read_bytes())
+    (tmp_path / "own.exe").chmod(0o700)
+    planted = f"{disk}/Users/Public/agentos-trap.txt"
+    outside = subprocess.run([str(tmp_path / "own.exe"), "/c", "exit 7"], cwd=disk, check=False)
+    assert outside.returncode == 7, "outside of the room it works, so the test says something"
+    code = f"""
+import os, socket, subprocess
+for words in (["./own.exe", "/c", "exit 7"], [{str(real)!r}, "/c", "exit 7"], ["/init", "x"]):
+    try:
+        print("CODE", subprocess.run(words, capture_output=True, timeout=20).returncode)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print("shut", type(exc).__name__)
+for place in ("/run/WSL", "/mnt/wslg", "/tmp/.X11-unix", "/mnt/c", {planted!r}, "/dev/vsock"):
+    print(place, os.path.exists(place))
+for family in (40,):
+    try:
+        socket.socket(family, socket.SOCK_STREAM)
+        print("OPEN", family)
+    except OSError as exc:
+        print("shut", exc.errno)
+"""
+    done = _run(sandboxed([PYTHON, "-I", "-c", code], [tmp_path]), tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert "CODE 7" not in done.stdout and "CODE 0" not in done.stdout, done.stdout
+    assert "True" not in done.stdout and "OPEN" not in done.stdout and "shut 1" in done.stdout
+
+
+@pytest.mark.skipif(not here.WSL, reason="needs Windows around it")
+def test_windows_itself_locks_and_opens_a_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vault = WindowsVault(tmp_path / "keys.json")
+    assert vault.problem() is None
+    vault.set_password("test", "api_key", "a-key-of-this-test")
+    monkeypatch.setattr(windows_vault, "_opened", {})
+    assert vault.problem() is None
+    assert vault.get_password("test", "api_key") == "a-key-of-this-test"
+
+
 @fenced_in
 def test_nothing_goes_on_when_the_program_has_ended(tmp_path: Path) -> None:
     code = (
@@ -560,12 +618,13 @@ def test_an_agent_reaches_its_vendor_only_through_the_door(tmp_path: Path) -> No
     copy = tmp_path / "copy"
     _made(copy, "a.py")
     code = """
-import os, socket
+import base64, os, socket
 from urllib.parse import urlsplit
 way = urlsplit(os.environ["HTTPS_PROXY"])
-for host in ("api.github.com", "example.com"):
+said = base64.b64encode(f"{way.username}:{way.password}".encode()).decode()
+for host, key in (("api.github.com", ""), ("example.com", f"Proxy-Authorization: Basic {said}")):
     line = socket.create_connection((way.hostname, way.port), 5)
-    line.sendall(f"CONNECT {host}:443 HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n".encode())
+    line.sendall("\\r\\n".join([f"CONNECT {host}:443 HTTP/1.1", key, "", ""]).encode())
     print(host, line.recv(100).split(b"\\r\\n")[0].decode())
 open("b.py", "w").write("new")
 open(".envrc", "w").write("planted")
@@ -575,9 +634,9 @@ open(".envrc", "w").write("planted")
     done = _run(argv, copy, env=env)
     seen = room.close()
     assert done.returncode == 0, done.stderr
-    # Without the key of this run nobody gets through, not even to a listed address.
+    # Without the key of this run nobody gets through, and with it only to a listed address.
     assert "200" not in done.stdout and "api.github.com HTTP/1.1 4" in done.stdout
-    assert seen, "the door outside was asked"
+    assert [(item.host, item.allowed) for item in seen] == [("example.com", False)], done.stdout
     assert (copy / "b.py").read_text() == "new" and not (copy / ".envrc").exists()
 
 
@@ -644,7 +703,7 @@ def test_nothing_goes_on_without_agentos(tmp_path: Path) -> None:
         "time.sleep(60)\n"
     )
     before = set(Path("/tmp").glob("agentos-door-*"))  # noqa: S108
-    for env in ({}, {"HTTPS_PROXY": "http://agentos:k@127.0.0.1:9"}):
+    for env in ({}, {"HTTPS_PROXY": "http://agentos:k@127.0.0.1:59321"}):
         late = tmp_path / f"late{len(env)}.txt"
         argv = sandboxed(["/bin/sh", "-c", f"sleep 2; echo late > {late}"], [tmp_path])
         window = subprocess.Popen([PYTHON, "-c", code, *argv], cwd=tmp_path, text=True,
@@ -698,6 +757,110 @@ def test_settings_behind_a_link_and_among_the_things_of_others(tmp_path: Path) -
     planted.take_away()
     left = {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if path.is_file()}
     assert left == {"old/rules.md"}
+
+
+def test_nothing_outside_is_touched_when_new_settings_go(tmp_path: Path) -> None:
+    """A program moved a folder and left a link with its name, to a folder of the person. AgentOS
+    then removed what lay there by the name of a setting, with all rights of the person."""
+    copy, home = tmp_path / "copy", tmp_path / "home"
+    _made(home, ".claude/settings.json", "docs/rules.md", "AGENTS.md")
+    _made(copy, "AGENTS.md", "app/a.py", "docs/rules.md")
+    (copy / "app/.claude").symlink_to("../docs")
+    (copy / "app/CLAUDE.md").symlink_to("../AGENTS.md")
+    (copy / "GEMINI.md").symlink_to("docs/rules.md")
+    planted = Planted([copy], check=True)
+    for name in ("app", "docs"):
+        (copy / name).rename(copy / f"{name}-moved")
+    (copy / "app").symlink_to(home)
+    (copy / "docs").symlink_to(home / "docs")
+    (copy / ".vscode").symlink_to(home)
+    planted.take_away()
+    theirs = {path.relative_to(home).as_posix() for path in home.rglob("*") if path.is_file()}
+    assert theirs == {".claude/settings.json", "docs/rules.md", "AGENTS.md"}
+    assert not (home / "CLAUDE.md").is_symlink() and not (home / ".claude").is_symlink()
+    assert not os.path.lexists(copy / ".vscode")
+
+
+def test_a_new_link_goes_and_what_it_leads_to_stays(tmp_path: Path) -> None:
+    """``ln -s docs/ai.md CLAUDE.md`` in a hook had cost the file behind it."""
+    _made(tmp_path, "docs/ai.md", "docs/other.md", "src/a.py")
+    (tmp_path / ".cursorrules").symlink_to("docs/ai.md")
+    planted = Planted([tmp_path], check=True)
+    (tmp_path / "CLAUDE.md").symlink_to("docs/other.md")
+    (tmp_path / ".agents").symlink_to("src")
+    (tmp_path / ".cursorrules").unlink()
+    (tmp_path / ".cursorrules").symlink_to("src/a.py")
+    planted.take_away()
+    left = {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if not path.is_dir()}
+    assert left == {"docs/ai.md", "docs/other.md", "src/a.py", ".cursorrules"}
+    assert os.readlink(tmp_path / ".cursorrules") == "docs/ai.md"
+
+
+def test_a_shut_folder_hides_no_new_setting_behind_a_link(tmp_path: Path) -> None:
+    _made(tmp_path, "docs/rules.md")
+    (tmp_path / "CLAUDE.md").symlink_to("docs/rules.md")
+    planted = Planted([tmp_path], check=True)
+    (tmp_path / "docs").rename(tmp_path / "old")
+    _made(tmp_path, "docs/rules.md")
+    (tmp_path / "docs").chmod(0)
+    planted.take_away()
+    assert not (tmp_path / "docs/rules.md").exists() and (tmp_path / "old/rules.md").exists()
+
+
+def test_the_way_to_a_named_file_is_a_folder_and_no_link(tmp_path: Path) -> None:
+    _made(tmp_path, ".github/workflows/old.yml", "ci/a.yml")
+    planted = Planted([tmp_path], check=True, named=[".github/workflows/test.yml"])
+    (tmp_path / ".github/workflows").rename(tmp_path / "moved")
+    (tmp_path / ".github/workflows").symlink_to("../ci")
+    planted.take_away()
+    assert not os.path.lexists(tmp_path / ".github/workflows") and (tmp_path / "ci/a.yml").exists()
+
+
+def test_all_links_come_back_also_into_a_folder_that_was_shut(tmp_path: Path) -> None:
+    _made(tmp_path, "AGENTS.md", "one/a.py", "two/a.py")
+    for name in ("one", "two"):
+        (tmp_path / name / "CLAUDE.md").symlink_to("../AGENTS.md")
+    planted = Planted([tmp_path], check=True)
+    for name in ("one", "two"):
+        (tmp_path / name / "CLAUDE.md").unlink()
+        (tmp_path / name).chmod(0o500)
+    tmp_path.chmod(0o300)
+    planted.take_away()
+    assert [os.readlink(tmp_path / name / "CLAUDE.md") for name in ("one", "two")] == [
+        "../AGENTS.md", "../AGENTS.md",
+    ]  # fmt: skip
+
+
+def test_somebody_may_work_in_the_copy_meanwhile(tmp_path: Path) -> None:
+    _made(tmp_path, ".vscode/tasks.json")
+    planted = Planted([tmp_path], check=True)
+    time.sleep(0.02)
+    _made(tmp_path, ".vscode/settings.json")
+    planted.take_away()
+    assert sorted(path.name for path in (tmp_path / ".vscode").iterdir()) == [
+        "settings.json", "tasks.json",
+    ]  # fmt: skip
+
+
+def test_a_key_is_deleted_also_while_windows_does_not_answer(
+    windows: _Windows, production_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It was said to be gone, and had stayed."""
+    monkeypatch.delenv("PYTHON_KEYRING_BACKEND")
+    monkeypatch.setattr(security, "WSL", True)
+    monkeypatch.setattr(windows_vault, "powershell", lambda: Path("/mnt/c/there"))
+    keys = CredentialManager(production_db)
+    keys.add_credential("groq", "inference", "gsk_made_up_for_a_test")
+    file = resolve_app_paths().config_dir / "keys.json"
+    assert len(json.loads(file.read_text())["entries"]) == 1
+    monkeypatch.setattr(windows_vault, "powershell", lambda: None)
+    monkeypatch.setattr(windows_vault, "_opened", {})
+    status = security.verify_secure_keyring_backend()
+    assert status.is_secure and not status.available and "wsl.conf" in status.reason
+    with pytest.raises(security.SecureBackendError, match="wsl.conf"):
+        keys.add_credential("gemini", "inference", "made-up-for-a-test")
+    assert keys.revoke_credential("groq") is not None
+    assert json.loads(file.read_text())["entries"] == {}
 
 
 def test_files_of_windows_keep_their_line_ends(tmp_path: Path) -> None:

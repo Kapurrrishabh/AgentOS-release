@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shlex
 import signal
 import sqlite3
@@ -15,6 +16,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -36,6 +38,7 @@ from app.database.models import (
 )
 from app.database.models import Session as SessionRow
 from app.database.schema import SCHEMA_REVISION, current_revision, upgrade_database
+from app.here import MAC
 from app.paths import resolve_app_paths
 from app.tests.fake_agent import PYTHONPATH, install_fake_agent, read_log
 from app.tests.fake_ollama import FakeOllama, grounded_reply, patch_reply
@@ -63,7 +66,22 @@ def runs(pid: int) -> bool:
 
 def number_in(path: Path) -> int:
     assert until(lambda: path.is_file() and path.read_text().strip()), f"no {path.name}"
-    return int(path.read_text())
+    number = int(path.read_text())
+    return number if MAC else _seen_from_outside(number)
+
+
+def _seen_from_outside(number: int) -> int:
+    """In a closed room of Linux the processes have numbers of their own. If it has ended, it has
+    none any more, and this is the number of a process that has ended as well."""
+    for about in Path("/proc").glob("[0-9]*/status"):
+        with suppress(OSError):
+            numbers = re.search(r"^NSpid:(.*)$", about.read_text(), re.M)
+            words = about.with_name("cmdline").read_bytes()
+            if numbers and numbers[1].split()[1:] == [str(number)] and b"sleep" in words:
+                return int(numbers[1].split()[0])
+    gone = subprocess.Popen(["/bin/true"])
+    gone.wait()
+    return gone.pid
 
 
 def logged(event: str) -> list[dict]:
@@ -499,12 +517,35 @@ def agent_of(db: Session, task: Task) -> tuple[int, dict]:
     return int(facts["process"].split("@")[0]), facts
 
 
+@pytest.mark.skipif(MAC, reason="on a Mac an agent outlives its window")
+def test_on_linux_an_agent_and_what_it_started_end_with_their_window(
+    window: Callable[..., Window], agents: Path, production_db: Session
+) -> None:
+    helper = agents / "helper"
+    waits = f"sleep 90 & echo $! > '{helper}'; wait"
+    turn = {"write": {"src/calc.py": "x = 1\n"}, "shell": [waits]}
+    install_fake_agent(agents, "copilot", [turn])
+    one, other = window(), window()
+    begin(one)
+    child = number_in(helper)
+    fix = step(production_db, "fix")
+    agent, _facts = agent_of(production_db, fix)
+    assert runs(agent) and runs(child)
+    one.kill()
+    assert until(lambda: not runs(agent) and not runs(child), 5)
+    assert "was interrupted" in other.type(f"/resume {fix.id}")
+    install_fake_agent(agents, "copilot", [EDIT])
+    other.type("/permission AUTO_EDIT")
+    assert "Changed: src/calc.py" in other.type(f"/run copilot {fix.id} --senior")
+
+
 def begin(one: Window) -> None:
     for line in ("/permission AUTO_EDIT", f"/plan {FIX}"):
         one.type(line)
     one.send("/run copilot --senior --scope src/")
 
 
+@pytest.mark.skipif(not MAC, reason="on Linux an agent ends with its window")
 def test_the_agent_of_a_killed_window_ends_before_the_step_runs_again(
     window: Callable[..., Window], agents: Path, production_db: Session, tmp_path: Path
 ) -> None:
@@ -545,6 +586,7 @@ def test_the_agent_of_a_killed_window_ends_before_the_step_runs_again(
     assert states == ["interrupted", "completed"]
 
 
+@pytest.mark.skipif(not MAC, reason="on Linux an agent ends with its window")
 def test_what_a_gone_agent_had_started_ends_too(
     window: Callable[..., Window], agents: Path, production_db: Session, tmp_path: Path
 ) -> None:
@@ -599,6 +641,7 @@ def test_a_folder_with_an_accent_is_found_in_every_terminal(
         process.wait(10)
 
 
+@pytest.mark.skipif(not MAC, reason="about ``ps``, which Linux is not asked with")
 def test_a_question_that_was_cut_off_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ctrl+C ends ps as well. An agent that still runs was then taken for one that is gone."""
     from app.core import liveness
@@ -629,6 +672,7 @@ def test_a_failure_in_between_does_not_hide_that_files_are_half_done(
     assert ["half done" in prompt for prompt in prompts] == [False, True, True]
 
 
+@pytest.mark.skipif(not MAC, reason="on Linux an agent ends with its window")
 def test_a_run_ends_the_agent_also_if_the_step_was_settled_before(
     window: Callable[..., Window], agents: Path, production_db: Session
 ) -> None:
@@ -702,6 +746,7 @@ def test_nothing_but_exactly_that_process_is_ended(production_db: Session, repo:
             os.kill(pid, signal.SIGKILL)
 
 
+@pytest.mark.skipif(not MAC, reason="on Linux an agent ends with its window")
 def test_nothing_begins_while_nobody_knows_whether_the_old_agent_runs(
     window: Callable[..., Window], repo: Path, agents: Path, production_db: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -1233,12 +1278,13 @@ def test_a_full_disk_is_said_before_a_run(
     free: float, begins: bool, status: str, repo: Path, agents: Path, production_db: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
+    from app.core.disk import FREE_SOME
     from app.diagnostics import _disk
 
     assert _disk().status == "ok"
     monkeypatch.setattr("app.core.disk.free_disk_mb", lambda _folder: free)
     check = _disk()
-    assert check.status == status and check.fix is not None and "Trash" in check.fix
+    assert check.status == status and check.fix is not None and FREE_SOME in check.fix
     log = install_fake_agent(agents, "copilot", [{"say": "It adds."}] * 2)
     term = Terminal(production_db, repo)
     term.type(QUESTION)

@@ -10,6 +10,7 @@ import shutil
 import sys
 import time
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -108,7 +109,8 @@ def forget_typed_keys() -> None:
             typed += line  # A terminal gives out one line at a time.
         if left_over is not None and typed:
             left_over(typed.decode("utf-8", "replace"))
-        termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+        with suppress(termios.error):  # The window is gone. That is no ``OSError``.
+            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
         # What was read together with the last Enter waits here, and not in the terminal.
         clear_typeahead(create_input())
     except (ImportError, OSError, ValueError):

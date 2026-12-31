@@ -4145,7 +4145,9 @@ def setup_cmd(
     summary.add_row("Platform", "ok", report.platform)
     summary.add_row(
         as_said_here("Secure Keychain"),
-        "verified" if report.keychain_status.is_secure else "unavailable",
+        "verified"
+        if report.keychain_status.is_secure and report.keychain_status.available
+        else "unavailable",
         f"{report.keychain_status.backend_module}.{report.keychain_status.backend_name}",
     )
     summary.add_row(

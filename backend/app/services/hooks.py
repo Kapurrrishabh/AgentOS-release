@@ -40,10 +40,10 @@ from app.observability.logger import log_event
 from app.paths import resolve_app_paths
 from app.security.display import visible
 from app.security.env_policy import EnvProfile, SubprocessEnvSanitizer
-from app.security.linux_fence import nothing_planted
+from app.security.linux_fence import CannotFenceError, nothing_planted
 from app.security.private_json import ControlError, ProjectList, UnreadableError
 from app.security.redaction import SecretRedactor
-from app.security.sandbox import has_sandbox, sandboxed, with_own_home
+from app.security.sandbox import NoSandboxHereError, has_sandbox, sandboxed, with_own_home
 from app.security.typed_secrets import without_typed_secrets
 
 FILENAME = "hooks.json"
@@ -348,11 +348,14 @@ def run_command(
         ))
     with tempfile.TemporaryDirectory(prefix="a-") as scratch:
         env = with_own_home(env, Path(scratch))
-        argv = sandboxed(
-            argv, [folder, Path(scratch)], check=True, readable=[Path(name) for name in files]
-        )
-        with nothing_planted([folder], check=True):
-            ran = _run(argv, env, folder=folder, facts=facts, seconds=seconds)
+        try:
+            argv = sandboxed(
+                argv, [folder, Path(scratch)], check=True, readable=[Path(name) for name in files]
+            )
+            with nothing_planted([folder], check=True):
+                ran = _run(argv, env, folder=folder, facts=facts, seconds=seconds)
+        except (NoSandboxHereError, CannotFenceError) as exc:
+            return Ran(None, "", str(exc))
     if ran.code not in {0, REFUSES} and not ran.problem:
         more = "It ran in the sandbox, only with the copy. If it needs more: --own-rights"
         return ran._replace(said=f"{ran.said} ({more})".strip())

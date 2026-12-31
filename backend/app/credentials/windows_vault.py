@@ -32,6 +32,7 @@ from app.paths import resolve_app_paths
 _POWERSHELL = "System32/WindowsPowerShell/v1.0/powershell.exe"
 # Only the one of Windows, never a file of this name in a project or a folder of the person.
 _OF_WINDOWS = re.compile(rf"^(?:/[^/]+)?/[a-z]/windows/{re.escape(_POWERSHELL.casefold())}$")
+_REFUSED = 9  # Said by the script below, and by nothing else.
 _WAITS = 60  # Seconds. The first time after a start, Windows can take long.
 _PURPOSE = b"AgentOS keys 1"
 _ASK = """\
@@ -41,7 +42,9 @@ $line = [Console]::In.ReadLine()
 if (-not $line) { $line = @($input)[0] }
 $given = [Convert]::FromBase64String($line)
 $purpose = [Text.Encoding]::ASCII.GetBytes('%s')
-$done = [Security.Cryptography.ProtectedData]::%s($given, $purpose, 'CurrentUser')
+try {
+  $done = [Security.Cryptography.ProtectedData]::%s($given, $purpose, 'CurrentUser')
+} catch { exit 9 }
 [Console]::Out.Write([Convert]::ToBase64String($done))
 """
 
@@ -62,6 +65,10 @@ def powershell() -> Path | None:
     return None
 
 
+class RefusedError(VaultError):
+    """Windows has answered, and does not open it for this account."""
+
+
 def _ask_windows(what: str, given: bytes) -> bytes:
     program = powershell()
     if program is None:
@@ -77,8 +84,10 @@ def _ask_windows(what: str, given: bytes) -> bytes:
             [str(program), *words], input=base64.b64encode(given) + b"\n", capture_output=True,
             timeout=_WAITS, check=False, cwd="/",
         )  # fmt: skip
-        if done.returncode != 0:
-            raise VaultError("Windows could not open or lock the keys of AgentOS.")
+        if done.returncode == _REFUSED:
+            raise RefusedError("Windows could not open or lock the keys of AgentOS.")
+        if done.returncode != 0:  # WSL ends like this, too, if it does not reach Windows.
+            raise VaultError("Windows did not answer when it was asked about the keys.")
         return base64.b64decode(done.stdout.strip(), validate=True)
     except (OSError, subprocess.SubprocessError, ValueError):
         # Never with what Windows said: it could repeat what it was given.
@@ -201,7 +210,7 @@ class WindowsVault:
                 raise VaultError(f"{self._file} is damaged") from None
             try:
                 known = told["key"], _ask_windows("Unprotect", locked)
-            except VaultError as exc:
+            except RefusedError as exc:  # Not if it only took too long: the keys are good then.
                 raise VaultError(
                     f"{str(exc).rstrip('.')}. If somebody else has set your password of Windows "
                     f"anew, these keys are lost: move {self._file} away, and save them again"

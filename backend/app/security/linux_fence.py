@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -37,10 +38,6 @@ _OFTEN_LINKS = ("/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32")
 _OF_OTHERS = frozenset({"node_modules", "site-packages", ".venv", "venv"})
 _MOST_KEPT = 400
 _TRIES = 10
-
-
-def _nothing(_place: str) -> bool:
-    return False
 
 
 class CannotFenceError(OSError):
@@ -109,11 +106,16 @@ def _not_with_all_in_it() -> tuple[Path, ...]:
     return Path.home().resolve(), resolve_app_paths().root_dir
 
 
-def _marked(folder: Path, *, open_up: bool = False) -> Iterator[Path]:
+def _marked(
+    folder: Path, *, named: Sequence[str] = (), open_up: bool = False
+) -> Iterator[Path]:
     """What another program obeys in this folder, without what lies in there.
 
-    ``open_up``: a program may have shut a folder, so that nobody sees what it has put there.
+    ``named``: what the person released, and all that is in it. Of a folder above it, each other
+    file counts for itself. ``open_up``: a program may have shut a folder, so that nobody sees what
+    it has put there.
     """
+    free = [name.casefold() for name in named]
 
     def shut(problem: OSError) -> None:
         if open_up:
@@ -126,33 +128,36 @@ def _marked(folder: Path, *, open_up: bool = False) -> Iterator[Path]:
                 with suppress(OSError):
                     (inside / name).chmod(0o700)
         for name in [*folders, *files]:
-            if sets_up_tools(str((inside / name).relative_to(folder))):
+            place = (inside / name).relative_to(folder).as_posix()
+            if not sets_up_tools(place):
+                continue
+            plain = place.casefold()
+            on_the_way = any(one.startswith(f"{plain}/") for one in free)
+            if on_the_way and name in folders and not (inside / name).is_symlink():
+                continue  # The way to what was named. What else is in there comes next.
+            if not any(plain == one or plain.startswith(f"{one}/") for one in free):
                 yield inside / name
-                if name in folders:
-                    folders.remove(name)
+            if name in folders:
+                folders.remove(name)
 
 
 def _of_others(folder: Path, place: Path) -> bool:
     return not _OF_OTHERS.isdisjoint(place.relative_to(folder).parts)
 
 
-def kept_as_it_is(
-    folder: Path, *, check: bool, released: Callable[[str], bool] = _nothing
-) -> list[Path]:
+def kept_as_it_is(folder: Path, *, check: bool, named: Sequence[str] = ()) -> list[Path]:
     """What a program that may write in ``folder`` may not touch there.
 
     Always the file that says where the history of a copy is. An agent, or a program of the person
     that works on a copy, also leaves alone what an editor or an agent obeys later, except for
-    what the person ``released``.
+    what the person ``named``.
     """
     if not check:
         return [git] if os.path.lexists(git := folder / ".git") else []
     found = [
         place
-        for place in _marked(folder)
-        if not place.is_symlink()
-        and not _of_others(folder, place)
-        and not released(str(place.relative_to(folder)))
+        for place in _marked(folder, named=named)
+        if not place.is_symlink() and not _of_others(folder, place)
     ]
     if len(found) > _MOST_KEPT:
         raise CannotFenceError(f"{folder} has too many settings files to protect each of them.")
@@ -160,24 +165,96 @@ def kept_as_it_is(
 
 
 class Planted:
-    """What was there before a program began that writes in ``folders``, to know what is new."""
+    """What was there before a program began that writes in ``folders``, to know what is new.
+
+    AgentOS takes it away with all rights of the person, and the program has chosen what lies
+    there. So nothing is touched whose way leads through a link, and nothing but what was a
+    setting already or has the name of one.
+    """
 
     def __init__(
-        self, folders: Sequence[Path], *, check: bool, released: Callable[[str], bool] = _nothing
+        self, folders: Sequence[Path], *, check: bool, named: Sequence[str] = ()
     ) -> None:
-        self._check, self._released = check, released
+        self._check, self._named = check, named
+        self._folders = [folder.resolve() for folder in folders]
         self._before = {
-            folder: {_known_by(folder, place) for place in _wanted(folder, check)}
-            for folder in folders
+            folder: {_known_by(folder, place) for place in self._settings(folder)}
+            for folder in self._folders
         }
+        # Settings can be links. What lies behind one is a setting too, whatever its name. Only
+        # what lay there at the start: a new link goes, and where it leads is no matter then.
+        self._behind = {
+            folder: {place: _seen(place) for place in behind_links(folder)} if check else {}
+            for folder in self._folders
+        }
+        # A link itself cannot be protected as a file can: nothing can be laid over it.
+        self._links = {
+            place: os.readlink(place)
+            for folder in self._folders if check
+            for place in _marked(folder) if place.is_symlink()
+        }  # fmt: skip
+
+    def _settings(self, folder: Path, *, open_up: bool = False) -> list[Path]:
+        if self._check:
+            return list(_marked(folder, named=self._named, open_up=open_up))
+        return [git] if os.path.lexists(git := folder / ".git") else []
 
     def take_away(self) -> None:
-        for folder, known in self._before.items():
-            for place in _wanted(folder, self._check, open_up=True):
-                if _known_by(folder, place) not in known and not self._released(
-                    str(place.relative_to(folder))
-                ):
-                    _take_away(place)
+        """What is new of it goes, and a link that is gone or leads elsewhere comes back. If one
+        thing cannot be put right, the others are, and then it is said."""
+        wrong: list[OSError] = []
+        for folder in self._folders:
+            if not os.access(folder, os.R_OK | os.W_OK | os.X_OK):
+                folder.chmod(0o700)
+            # First, because it also opens what the program has shut.
+            for place in self._settings(folder, open_up=True):
+                if _known_by(folder, place) not in self._before[folder]:
+                    _tried(wrong, _take_away, place)
+            for place, seen in self._behind[folder].items():
+                if _is_still_the_way(place) and _seen(place) not in (None, seen):
+                    _tried(wrong, _take_away, place)
+        for place, target in self._links.items():
+            if _is_still_the_way(place):
+                _tried(wrong, _put_back, place, target)
+        if wrong:
+            raise CannotFenceError(str(wrong[0])) from wrong[0]
+
+
+def _tried(wrong: list[OSError], act: Callable[..., None], *about: object) -> None:
+    try:
+        act(*about)
+    except OSError as exc:
+        wrong.append(exc)
+
+
+def _put_back(link: Path, target: str) -> None:
+    if link.is_symlink() and os.readlink(link) == target:
+        return
+    if not os.access(link.parent, os.W_OK | os.X_OK):  # Shut by the program.
+        link.parent.chmod(0o700)
+    if os.path.lexists(link):  # Also if the person named it: it led somewhere for them.
+        _take_away(link)
+    link.symlink_to(target)
+
+
+def _is_still_the_way(place: Path) -> bool:
+    """Whether the folder of ``place`` is the one that it was, and no link to another one.
+
+    ``place`` had no link on its way at the start. A program can move a folder and put a link with
+    its name there, to any folder of the person.
+    """
+    return place.parent.is_dir() and place.parent.resolve() == place.parent
+
+
+def _seen(place: Path) -> tuple[int, int, int] | None:
+    try:
+        facts = place.lstat()
+    except OSError:
+        return None
+    # Somebody may work in the copy with an editor meanwhile. That changes the time of a folder, and
+    # a folder that was protected could not be replaced by another one.
+    when = 0 if stat.S_ISDIR(facts.st_mode) else facts.st_ctime_ns
+    return facts.st_dev, facts.st_ino, when
 
 
 @contextmanager
@@ -197,16 +274,9 @@ def _known_by(folder: Path, place: Path) -> tuple[int, int, int, bool]:
     """A file that was there before, also if a folder above it was moved. A new one can get the
     number of one that was deleted, but not its time. What others made was not protected, so it is
     known only for as long as it lies among the things of others."""
-    facts = place.lstat()
-    return facts.st_dev, facts.st_ino, facts.st_ctime_ns, _of_others(folder, place)
-
-
-def _wanted(folder: Path, check: bool, *, open_up: bool = False) -> list[Path]:
-    if check:
-        # Settings can be links. Then the place behind one is a setting as well, whatever its name.
-        links = [place for place in behind_links(folder) if os.path.lexists(place)]
-        return [*_marked(folder, open_up=open_up), *links]
-    return [git] if os.path.lexists(git := folder / ".git") else []
+    seen = _seen(place)
+    assert seen is not None
+    return *seen, _of_others(folder, place)
 
 
 def _take_away(place: Path) -> None:

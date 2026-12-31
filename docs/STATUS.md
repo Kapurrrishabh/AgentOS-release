@@ -489,7 +489,7 @@ Each step ends with a test, a review and a measurement. A trial that misses its 
 | Tests | No threshold changes after a result. Every run counts, also a failed one. Live tests only on throwaway projects | 27 December |
 | Sealed tasks | Ten tasks stay closed until the release measurement and can be opened once. The developer reads neither checks nor solutions | 27 December |
 
-Rules for work on the code: [CLAUDE.md](../CLAUDE.md).
+Rules for work on the code: `CLAUDE.md` in the folder of the developer.
 
 ## 8. Short history
 

@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session
 from app.core.photo_notes import has_photo_notes
 from app.core.pictures import PictureError, striped_picture
 from app.database.models import Approval, AuditLog, Project, Task
+from app.here import MAC
 from app.inference.registry import InferenceModelRegistry
 from app.security.private_work import note_who_does_it
 from app.security.project_settings import change_setting
-from app.security.sandbox import has_sandbox, sandboxed
+from app.security.sandbox import sandboxed
 from app.services.photos import keep_notes, notes_about_photos, photos_meant, read_photo
 from app.services.project_service import ensure_project
 from app.tests.fake_agent import install_fake_agent, read_log
@@ -176,6 +177,7 @@ def test_nobody_is_asked_without_need(wish: str, trip: Path) -> None:
 # -- reading one ----------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(not MAC, reason="macOS has the program for that")
 def test_a_large_photo_is_made_small_in_the_sandbox(tmp_path: Path) -> None:
     big = striped_picture(["red", "blue", "yellow"], width=1200, height=2400).data
     (tmp_path / "big.png").write_bytes(big + b"\0" * 3_000_000)
@@ -200,7 +202,7 @@ def test_place_and_time_stay_here(tmp_path: Path) -> None:
     assert b"52.5200N" not in photo.data and b"52.5200N" in (tmp_path / "a.jpg").read_bytes()
 
 
-@pytest.mark.skipif(not has_sandbox(), reason="no sandbox on this system")
+@pytest.mark.skipif(not MAC, reason="macOS has the program for that")
 def test_the_program_for_photos_gets_no_other_file(tmp_path: Path) -> None:
     """It may use the temporary folder of the person, but only for files of its own."""
     import os

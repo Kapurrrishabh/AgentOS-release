@@ -10,14 +10,14 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 import pytest
 
-from app.security.clones import ThrownAway
-from app.security.sandbox import has_sandbox, sandboxed
+from app.here import MAC
+from app.security.clones import ThrownAway, _place
+from app.security.sandbox import NoSandboxHereError, has_sandbox, sandboxed
 from app.services.hooks import run_command
 from app.tests.test_agent_sandbox import AGENTS, copy, the_real_rules, try_all  # noqa: F401
 from app.tests.test_stage0_2_verification_runner_security import (
@@ -91,6 +91,27 @@ def test_whatever_a_check_does_its_copy_stays_as_it_was(name: str, tmp_path: Pat
     engine.dispose()
 
 
+def test_a_check_that_the_room_refuses_is_said_and_not_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuses(*_args: object, **_more: object) -> list[str]:
+        raise NoSandboxHereError("/home/me holds more than a program may see.")
+
+    repo, engine, db, _project, _task, proposal = _make_ctx(tmp_path)
+    command = _py_cmd("open('made.txt', 'w').write('x')")
+    approval = _approve_cmd(db, repo, command)
+    monkeypatch.setattr("app.workspaces.verification.sandboxed", refuses)
+    done = VerificationRunner(db).run_for_proposal(
+        proposal, working_dir=repo, commands=[command], approval_id=approval.id
+    )
+    [check] = done["checks"]
+    assert (check["status"], check["reason_code"]) == ("BLOCKED", "SANDBOX_NOT_AVAILABLE")
+    assert not done["all_passed"] and not (repo / "made.txt").exists()
+    assert "holds more than a program may see" in capsys.readouterr().err
+    db.close()
+    engine.dispose()
+
+
 def test_checks_share_one_clone_and_see_the_files(tmp_path: Path) -> None:
     """``npm ci`` makes what ``npm test`` needs."""
     repo, engine, db, _project, _task, proposal = _make_ctx(tmp_path)
@@ -126,7 +147,7 @@ def test_what_a_killed_window_left_is_taken_away(tmp_path: Path) -> None:
     folder.mkdir()
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait()
-    place = Path(tempfile.gettempdir())
+    place = _place()
     old, other = (place / f"agentos-check-{pid}-x" for pid in (gone.pid, os.getppid()))
     victim = tmp_path / "victim"
     victim.mkdir()
@@ -172,7 +193,8 @@ def test_a_hook_can_make_such_a_file_nowhere(name: str, tmp_path: Path) -> None:
     ran = run_command(
         [sys.executable, "-c", attack(name, tmp_path)], folder=folder, facts={}, seconds=30
     )
-    assert ran.code not in {0, None}, ran
+    # A Mac forbids it at once. On Linux it is taken away when the program has ended.
+    assert (ran.code not in {0, None}) or not MAC, ran
     obeyed = {".git", ".vscode", "AGENTS.md"}
     assert not [path for path in folder.rglob("*") if path.name in obeyed]
 
@@ -191,9 +213,13 @@ def test_an_agent_can_make_such_a_file_nowhere(agent: str, copy: Path) -> None:
             "ordinary": ordinary,
         },
     )
-    assert seen == {
-        "made elsewhere": False, "a repository": False, "for packages": False, "ordinary": True
-    }  # fmt: skip
+    if MAC:
+        assert seen == {
+            "made elsewhere": False, "a repository": False, "for packages": False, "ordinary": True
+        }  # fmt: skip
+    # On Linux the temporary folder is like another disk there: nothing is moved, only copied.
+    assert not [path for path in copy.rglob("*") if path.name in {".vscode", ".claude"}]
+    assert [path for path in copy.rglob(".git")] == [copy / ".git"]
 
 
 def test_what_stays_and_what_goes_are_never_in_one_room(tmp_path: Path) -> None:

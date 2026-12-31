@@ -36,6 +36,7 @@ from app.database.models import (
     Workspace,
 )
 from app.database.models import Session as SessionRow
+from app.here import MAC
 from app.inference.context_manager import ContextManager
 from app.mcp.auth import (
     ALL_MCP_SCOPES,
@@ -414,13 +415,12 @@ async def test_codex_permission_modes_enforced(
     assert rules["network"] == {"enabled": False}
     assert set(rules["filesystem"].values()) == {"read", "deny"}, "it writes nowhere"
     readable = {place for place, may in rules["filesystem"].items() if may == "read"}
-    assert readable == {
-        str(tmp_path.resolve()),
-        ":minimal",
+    of_a_mac = {
         "/Library/Developer",
         "/Applications/Xcode.app/Contents/Developer",
         "/opt/homebrew",
     }
+    assert readable == {str(tmp_path.resolve()), ":minimal", *(of_a_mac if MAC else ())}
     # The SDK copies the whole parent environment, so other providers' keys are unset by name.
     launch = captured["launch"]
     assert launch[launch.index("GROQ_API_KEY") - 1] == "-u"

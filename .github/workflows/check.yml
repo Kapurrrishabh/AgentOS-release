@@ -1,4 +1,4 @@
-# Lint, all tests in four parts, and installations from nothing: on a Mac with Apple silicon, on
+# Lint, all tests in eight parts, and installations from nothing: on a Mac with Apple silicon, on
 # Linux, and on Windows with WSL 2.
 #
 # It needs no secret and can only read the code. Tests never use a real coding agent, a hosted
@@ -53,7 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         system: [macos-15, ubuntu-24.04]
-        part: [0, 1, 2, 3]
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -75,16 +75,21 @@ jobs:
           bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev true
       - name: Install the packages by their hashes, then the test tools
         run: |
+          # Everybody who works with Git has told it their name. This computer has not.
+          git config --global user.name tester
+          git config --global user.email tester@example.invalid
           python -m pip install --only-binary :all: --require-hashes -r backend/requirements-extras.lock
           python -m pip install pytest==9.2.0 pytest-asyncio==1.5.0 ruff==0.17.8
           python -m pip install --no-deps -e ./backend
-      - name: Test part ${{ matrix.part }} of 4
+      - name: Test part ${{ matrix.part }} of 8
         working-directory: backend
         env:
           PART: ${{ matrix.part }}
+          # Typer would put colours between the letters on a computer of GitHub.
+          _TYPER_FORCE_DISABLE_TERMINAL: "1"
         run: |
-          # Every fourth file, so that a new test file is never forgotten.
-          files=$(ls app/tests/test_*.py | awk -v part="$PART" 'NR % 4 == part')
+          # Every eighth file, so that a new test file is never forgotten.
+          files=$(ls app/tests/test_*.py | awk -v part="$PART" 'NR % 8 == part')
           python -m pytest -q -p no:cacheprovider $files
 
   install:
@@ -264,3 +269,23 @@ jobs:
           Check 'the PATH is as it was before' (
               [string] [Environment]::GetEnvironmentVariable('Path', 'User') -eq [string] $path)
           $global:LASTEXITCODE = 0
+      # What holds agents back has to hold in WSL, too, with its own kernel and with Windows around.
+      - name: The closed rooms and whole changes, in WSL
+        run: |
+          wsl.exe -d Ubuntu-24.04 --exec bash -s <<'END'
+          {
+            set -euo pipefail
+            git config --global user.name tester
+            git config --global user.email tester@example.invalid
+            # As the guide says it: the Python of Ubuntu runs the tests that a model has made.
+            sudo apt-get install -y -q python3-pytest
+            cd ~/source/backend
+            python3 -m venv ~/tests
+            ~/tests/bin/pip install -q --only-binary :all: --require-hashes -r requirements-extras.lock
+            ~/tests/bin/pip install -q pytest==9.2.0 pytest-asyncio==1.5.0
+            ~/tests/bin/python -m pytest -q --tb=short -p no:cacheprovider app/tests/test_linux.py \
+              app/tests/test_agent_sandbox.py app/tests/test_nothing_planted.py \
+              app/tests/test_workflow_end_to_end.py app/tests/test_ladder.py
+            exit
+          } </dev/null
+          END

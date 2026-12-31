@@ -48,7 +48,13 @@ from app.security.linux_fence import nothing_planted
 from app.security.packages import package_step
 from app.security.policy_service import PolicyService
 from app.security.redaction import SecretRedactor
-from app.security.sandbox import has_sandbox, sandboxed, with_own_home, with_own_temp
+from app.security.sandbox import (
+    NoSandboxHereError,
+    has_sandbox,
+    sandboxed,
+    with_own_home,
+    with_own_temp,
+)
 from app.services.open_checks import may_run_open, state_of
 from app.workspaces.verification_approval import (
     PACKAGES_SCOPE,
@@ -1179,6 +1185,21 @@ class VerificationRunner:
                     binding=binding,
                 )
                 return _non_exec_outcome(row, code, digest=binding.command_binding_digest)
+        # A room can refuse what it is given, such as a tool that brings the whole home folder.
+        def refused_by_the_room(exc: NoSandboxHereError) -> _CommandOutcome:
+            sys.stderr.write(f"The check was not started: {exc}\n")
+            row, code = self._record_non_executed(
+                proposal_id=proposal_id,
+                check_type=spec.check_type,
+                preview=binding.argv_redacted_preview,
+                working_dir=str(canonical_cwd),
+                status="BLOCKED",
+                reason_code=REASON_NO_SANDBOX,
+                started=started,
+                binding=binding,
+            )
+            return _non_exec_outcome(row, code, digest=binding.command_binding_digest)
+
         with tempfile.TemporaryDirectory(prefix=prefix) as scratch:
             started_as, env = [_as_named(argv[0], executable_path), *argv[1:]], sanitized_env
             place, stays = canonical_cwd, []
@@ -1190,10 +1211,13 @@ class VerificationRunner:
                 env = (with_own_home if own else with_own_temp)(sanitized_env, Path(scratch))
                 gone = [place, Path(scratch)] if own and spec.runs_in else []
                 stays = [] if gone else [place]
-                started_as = sandboxed(
-                    started_as, [*stays, Path(scratch)] if stays else [], check=own,
-                    thrown_away=gone,
-                )  # fmt: skip
+                try:
+                    started_as = sandboxed(
+                        started_as, [*stays, Path(scratch)] if stays else [], check=own,
+                        thrown_away=gone,
+                    )  # fmt: skip
+                except NoSandboxHereError as exc:
+                    return refused_by_the_room(exc)
             elif clone is not None:
                 # Tests that agents wrote run here too, in a clone that is gone afterwards. What
                 # they leave there is obeyed by nobody, whichever way it got in.
@@ -1201,10 +1225,13 @@ class VerificationRunner:
                 place = clone / canonical_cwd.relative_to(canonical_root)
                 started_as = [_in_clone(word, canonical_root, clone) for word in started_as]
                 # The copy itself may be read: the tools of an environment in it name its place.
-                started_as = sandboxed(
-                    started_as, [], check=True, thrown_away=[clone, Path(scratch)],
-                    readable=[canonical_root],
-                )  # fmt: skip
+                try:
+                    started_as = sandboxed(
+                        started_as, [], check=True, thrown_away=[clone, Path(scratch)],
+                        readable=[canonical_root],
+                    )  # fmt: skip
+                except NoSandboxHereError as exc:
+                    return refused_by_the_room(exc)
             with (
                 nothing_planted(stays, check=own),
                 Door(packages.hosts) if packages else nullcontext() as door,

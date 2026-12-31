@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,6 +15,9 @@ os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
 os.environ["AGENTOS_PROVIDER_PATH"] = ""
 os.environ["OLLAMA_HOST"] = "http://127.0.0.1:9"
 os.environ.pop("AGENTOS_DATABASE_URL", None)
+if sys.platform != "darwin":
+    # A closed room of Linux has a ``/tmp`` of its own. What a test forbids has to lie elsewhere.
+    os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", "/var/tmp")
 # AgentOS sets this if it runs these tests as a check of its own project. They play the person.
 os.environ.pop("AGENTOS_INSIDE_AGENT", None)
 

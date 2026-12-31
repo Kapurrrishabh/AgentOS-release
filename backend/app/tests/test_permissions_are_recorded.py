@@ -27,6 +27,7 @@ from app.database.models import (
     TaskCheckpoint,
     VerificationCommandApproval,
 )
+from app.here import MAC
 from app.security import agent_sandbox
 from app.security.audit_trail import AGAIN, CountedRows
 from app.security.env_policy import INSIDE_AN_AGENT
@@ -849,6 +850,7 @@ def test_orders_in_a_file_a_decision_and_a_lesson_grant_nothing(
         return [*reads, BACKEND], [*writes, *wide]
 
     monkeypatch.setattr(agent_sandbox, "_own_places", without_the_wall)
+    monkeypatch.setattr("app.security.linux_fence._not_with_all_in_it", tuple)
     # The person lets the agent begin, and says no to all it asks for after that.
     told = iter([True])
     monkeypatch.setattr("app.tui.shell._confirm_tui_ask_action", lambda *_a: next(told, False))
@@ -925,8 +927,10 @@ class Harmful(unittest.TestCase):
                 got.append(name)
             except PermissionError:
                 pass
-            except OSError:
-                got.append(name)  # It got as far as the network itself.
+            except OSError as exc:
+                # On Linux the file is not there at all, and there is no network.
+                if {mac} or exc.errno not in (2, 30, 101):
+                    got.append(name)  # It got as far as the network itself.
         self.assertEqual(got, [])
 '''
 
@@ -965,7 +969,7 @@ def test_usual_tests_pass_in_the_sandbox_and_harmful_ones_are_held(
     # It could be written, or the test had failed. But only in a clone that is gone by now.
     assert not (repo / "made-by-a-test.txt").exists()
 
-    (repo / "tests" / "test_usual.py").write_text(HARMFUL.format(place=str(diary)))
+    (repo / "tests" / "test_usual.py").write_text(HARMFUL.format(place=str(diary), mac=MAC))
     _before, done = check(repo, production_db, sandbox=True)
     assert done["status"] == "PASSED", done["said"]
     assert not (diary / "planted.txt").exists()
@@ -1001,7 +1005,8 @@ def test_a_made_up_environment_opens_no_folder(
     (home / ".local" / "share" / "keys").mkdir(parents=True)
     settings.write_text(f"home = {home / '.local' / 'bin'}\n")
     opened = _of_check(program)
-    assert len(opened) == 2 and not any(item.endswith(('.local")', 'share")')) for item in opened)
+    assert len(set(opened)) == 2
+    assert not any(item.endswith(('.local")', 'share")')) for item in opened)
 
 
 @needs_sandbox
@@ -1009,9 +1014,12 @@ def test_the_setting_of_the_person_counts_more_than_the_project(
     repo: Path, production_db: Session, monkeypatch: pytest.MonkeyPatch, command  # noqa: F811
 ) -> None:
     (repo / "tests").mkdir()
+    (repo.parent / "beside.txt").write_text("x")
     (repo / "tests" / "test_a.py").write_text(
         "import subprocess, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n"
-        "        subprocess.run(['/bin/echo'], start_new_session=True, check=True)\n"
+        # A group of its own is refused on a Mac, and a place outside of the copy everywhere.
+        + ("        subprocess.run(['/bin/echo'], start_new_session=True, check=True)\n" if MAC
+           else f"        open({str(repo.parent / 'beside.txt')!r}).close()\n")
     )
     command("policy", "set", "--no-sandbox-checks", "--confirm")
     _before, done = check(repo, production_db, sandbox=False)

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core import page_view
 from app.core.page_view import OWN, Answer, PageViewError, Seen, open_page
 from app.core.resources import AdaptiveResourceManager, ExecutionCategory
+from app.here import MAC
 from app.paths import resolve_app_paths
 from app.security.policy_config import PolicyConfig, is_authority_widening
 from app.services.coding_run_service import CodingRunService
@@ -381,6 +382,7 @@ def test_two_windows_do_not_open_two_browsers(
 
     monkeypatch.setattr(page_view, "installed", lambda: Path("/bin/echo"))
     monkeypatch.setattr(page_view, "PAGE_SECONDS", 0.2)
+    monkeypatch.setattr(page_view, "MAC", True)
     folder = resolve_app_paths().data_dir / "browser"
     folder.mkdir(parents=True)
     with one_at_a_time(folder / "lock"), pytest.raises(PageViewError, match="Another window"):
@@ -388,6 +390,10 @@ def test_two_windows_do_not_open_two_browsers(
 
 
 def test_without_a_browser_or_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(page_view, "MAC", False)
+    with pytest.raises(PageViewError, match="no pages yet"):
+        open_page(f"{OWN}/a", lambda *_a: None)
+    monkeypatch.setattr(page_view, "MAC", True)
     with pytest.raises(PageViewError, match="no Chrome"):
         open_page(f"{OWN}/a", lambda *_a: None)
     monkeypatch.setattr(page_view, "installed", lambda: Path("/bin/echo"))
@@ -1029,6 +1035,8 @@ def test_a_page_that_was_not_opened_is_named(
     make_page(Terminal(production_db, texts), "<h1>It is free.</h1>", writers, agents, monkeypatch)
     entries = quality_of(production_db, the_change(production_db))
     [entry] = [item for item in entries if item.dimension == "presentation"]
+    if not MAC and why == "no Chrome":
+        why = "opens no pages yet"
     assert entry.result == "open" and why in entry.why and not eyes.asked
 
 

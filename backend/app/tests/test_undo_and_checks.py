@@ -793,6 +793,8 @@ def test_what_cannot_run_is_said_and_not_saved(
     root.mkdir()
     git(root, "init", "-q")
     (programs / "go").unlink()
+    if shutil.which("go"):
+        pytest.skip("Go belongs to this system itself")
     package = '{"scripts": {"test": "jest"}, "dependencies": {"x": "1"}}'
     put(root, {"go.mod": "module x\n", "package.json": package})
     found = known_checks.recognise(root)

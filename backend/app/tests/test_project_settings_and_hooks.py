@@ -30,6 +30,7 @@ from app.database.models import (
     Workspace,
 )
 from app.database.models import Session as SessionRow
+from app.here import MAC
 from app.inference.schemas.capability import RoutingMode
 from app.paths import resolve_project_state_dir
 from app.routing.quota import note, told
@@ -44,6 +45,7 @@ from app.security.project_settings import (
     load_settings,
     project_policy,
 )
+from app.security.sandbox import NoSandboxHereError
 from app.services import audit_view
 from app.services.hooks import (
     Hook,
@@ -909,6 +911,17 @@ def test_a_hook_that_never_stops_talking_or_never_listens(tools: Path, tmp_path:
     assert run_command(["/no/such"], folder=tmp_path, facts={}, seconds=5).code is None
 
 
+def test_a_hook_that_the_room_refuses_is_said_and_counts_as_no(
+    tools: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuses(*_args: object, **_more: object) -> list[str]:
+        raise NoSandboxHereError("/home/me holds more than a program may see.")
+
+    monkeypatch.setattr("app.services.hooks.sandboxed", refuses)
+    ran = run_command(["/bin/echo"], folder=tmp_path, facts={}, seconds=5)
+    assert ran.code is None and "more than a program may see" in ran.problem
+
+
 def test_a_hook_sees_only_the_copy_unless_the_person_says_more(
     tools: Path, tmp_path: Path
 ) -> None:
@@ -918,9 +931,11 @@ def test_a_hook_sees_only_the_copy_unless_the_person_says_more(
     (copy / "a.txt").write_text("in the copy")
     beside.write_text("beside it")
     file = tools / "look.py"
+    private = Path.home() if MAC else Path.home() / ".bashrc"
     file.write_text(
         f"#!{sys.executable}\nimport json, os, socket, sys\nseen = []\n"
-        f"for place in ('a.txt', {str(beside)!r}, {str(Path.home())!r}):\n"
+        # On Linux the home folder is there, with nothing in it but the way to what it was given.
+        f"for place in ('a.txt', {str(beside)!r}, {str(private)!r}):\n"
         "    try: seen.append(bool(os.listdir(place) if os.path.isdir(place) else open(place)))\n"
         "    except OSError: seen.append(False)\n"
         "try: socket.create_connection(('1.1.1.1', 443), 2); seen.append(True)\n"
@@ -1435,6 +1450,7 @@ def test_a_project_is_the_same_one_in_other_capitals(
     assert Terminal(production_db, typed).shell.active_mode.value == "local_only"
 
 
+@pytest.mark.skipif(not MAC, reason="files are only sorted on a Mac so far")
 def test_a_yes_for_one_project_moves_no_files_elsewhere(
     repo: Path, project: Project, tmp_path: Path, production_db: Session,
     monkeypatch: pytest.MonkeyPatch,

@@ -244,13 +244,14 @@ def _disk() -> Check:
 
 def _keychain_policy_git() -> Iterator[Check]:
     backend = verify_secure_keyring_backend()
-    if WSL and backend.backend_name == "WindowsVault" and (problem := WindowsVault().problem()):
+    vault = WSL and backend.available and backend.backend_name == "WindowsVault"
+    if vault and (problem := WindowsVault().problem()):
         backend = backend.model_copy(update={"is_secure": False, "reason": problem})
     yield Check(
         name=as_said_here("Keychain"),
-        status="ok" if backend.is_secure and backend.available else "warning",
+        status="ok" if (safe := backend.is_secure and backend.available) else "warning",
         detail=backend.reason,
-        fix=None if backend.is_secure else "Without it, API keys cannot be saved.",
+        fix=None if safe else "Without it, API keys cannot be saved.",
     )
     policy, warning = PolicyService().load_with_status()
     yield Check(

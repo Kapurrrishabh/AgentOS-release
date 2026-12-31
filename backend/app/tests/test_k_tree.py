@@ -32,6 +32,7 @@ from app.database.models import (
     Workspace,
 )
 from app.delegation.patch import Edit, PatchError, PatchProposal, new_contents
+from app.here import MAC
 from app.inference.schemas.capability import RoutingMode
 from app.models.provider import (
     ProviderExecutionResult,
@@ -1258,6 +1259,7 @@ def test_a_person_sees_what_a_program_made_before_deciding(
     assert names == ["out/total.txt"] and "Total 42" in shown and "goes into your folder" in shown
     opened: list[list[str]] = []
     done = SimpleNamespace(returncode=0)
+    monkeypatch.setattr("app.services.outcomes.MAC", True)  # Nowhere else is a file opened.
     monkeypatch.setattr(
         "app.services.outcomes.subprocess.run", lambda argv, **_k: opened.append(argv) or done
     )
@@ -1341,7 +1343,7 @@ def test_a_page_that_only_shows_something_is_harmless() -> None:
     assert not points_outside(b"moov trak mdat")
 
 
-@pytest.mark.skipif(not has_sandbox(), reason="only macOS has it")
+@pytest.mark.skipif(not MAC, reason="only macOS has such marks")
 def test_a_result_brings_no_hidden_marks_along(tmp_path: Path) -> None:
     """Such a mark can choose the app that opens a file, for example one that runs it."""
     from app.services.outcomes import _keep
@@ -2198,14 +2200,15 @@ def test_a_program_of_an_agent_is_held_back_by_macos(tmp_path: Path) -> None:
         f"import os; os.link({str(outside)!r}, 'l')",
         f"import os; os.symlink({str(outside)!r}, 'l'); open('l', 'w').write('x')",
         "open('.git/config', 'w').write('x')",
-        "import os; os.listdir(os.path.expanduser('~'))",
+        # On Linux the home folder is there and empty, ``/dev`` is one of its own, and whatever a
+        # program starts ends with it.
+        *("import os; os.listdir(os.path.expanduser('~'))",
+          "open('/dev/ttys000', 'w').write('x')", "import os; os.setsid()") * MAC,
         "import socket; socket.create_connection(('127.0.0.1', 9), 1)",
         "import subprocess; subprocess.run(['/usr/bin/open', '-a', 'Calculator'], check=True)",
         copied.format("open", ["./c", "-g", "-a", "Calculator"]),
         copied.format("osascript", ["./c", "-e", 'tell app "Finder" to get name of startup disk']),
-        "open('/dev/ttys000', 'w').write('x')",
         f"open({'/System/Volumes/Data' + str(outside.resolve())!r}).read()",
-        "import os; os.setsid()",
         ASKS_ABOUT_OTHERS.format(os.getpid()),
     ):
         done = run(code)

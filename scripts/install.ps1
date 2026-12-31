@@ -28,6 +28,11 @@ param(
 
     Set-StrictMode -Off
     $ErrorActionPreference = 'Stop'
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
+        Write-Host 'This is for Windows. On macOS and Linux, use the line with curl and get.sh.'
+        $global:LASTEXITCODE = 1
+        return
+    }
     if ($env:AGENTOS_PLAN -and $env:AGENTOS_PLAN -ne '0') { $Plan = $true }
     if ($env:AGENTOS_UNINSTALL -and $env:AGENTOS_UNINSTALL -ne '0') { $Uninstall = $true }
     if (-not $Distro) { $Distro = [string] $env:AGENTOS_DISTRO }
@@ -441,9 +446,6 @@ use it: type agentos there. To try again, use this line once more:
     }
 
     try {
-        if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
-            throw 'This is for Windows. On macOS and Linux, use the line with curl and get.sh.'
-        }
         if ($Uninstall) { Uninstall-Command } else { Install-AgentOS }
         $global:LASTEXITCODE = 0
     } catch {
