@@ -16,6 +16,25 @@ It runs on your own computer: a Mac, Linux, or Windows through WSL 2. It needs n
 
 Every number, the failed experiments and the open points stand in [state and evidence](docs/STATUS.md).
 
+## What it saves, and what it costs
+
+When a free model finishes a task, no paid credit is used at all. A coding agent such as Codex starts only after your yes.
+
+<img src="docs/pictures/1-same-three-projects.png" width="600" alt="The same three sample projects. Paid credit: Codex alone 197,136 units, AgentOS with a free model 0. Hidden checks passed: 99 and 111 of 112. Time: 6 and 21 minutes. Repeated, one of the three gave no result with AgentOS.">
+
+197,136 units are about 2% of a month of Codex. The picture shows one run of each project. When AgentOS did them again, one of the three delivered nothing.
+
+**This way is not the standard.** For programs AgentOS proposes a coding agent at first. To let free models begin, type these two lines in a project that holds nothing confidential. On a free plan, people at the provider may read what is sent:
+
+```bash
+agentos config set data_class PUBLIC
+agentos config set free_first on
+```
+
+<img src="docs/pictures/3-how-a-request-runs.png" width="600" alt="You describe the change, a free model writes it, and your own tests run in a separate copy. If they fail, there is one repair, then a paid agent, but only after your yes. If they pass, you see the change and decide whether your project takes it over.">
+
+No second model reads such a change: your tests judge it, and then you. More pictures: [which ways save credit](docs/pictures/2-which-way-saves-credit.png), [minutes for each task](docs/pictures/4-minutes-per-task.png), [tasks right by version](docs/pictures/5-tasks-right-by-version.png).
+
 ## What you need
 
 - One of these, with Git and Python 3.12 or later (the tests run on 3.13, on Linux on 3.12):
